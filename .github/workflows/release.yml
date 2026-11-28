@@ -1,0 +1,77 @@
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        type: string
+      release_notes_mode:
+        description: 'Release notes mode'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - custom
+      custom_notes:
+        description: 'Custom release notes (used when mode is "custom")'
+        required: false
+        default: ''
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Create GitHub Release (Auto-generated notes)
+        if: inputs.release_notes_mode == 'auto'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Quite ${{ inputs.tag }}
+          generate_release_notes: true
+          prerelease: ${{ inputs.prerelease }}
+          files: |
+            release/windows/*.exe
+            release/windows/*.blockmap
+            release/windows/latest.yml
+
+      - name: Create GitHub Release (Custom notes)
+        if: inputs.release_notes_mode == 'custom'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: Quite ${{ inputs.tag }}
+          body: ${{ inputs.custom_notes }}
+          generate_release_notes: false
+          prerelease: ${{ inputs.prerelease }}
+          files: |
+            release/windows/*.exe
+            release/windows/*.blockmap
+            release/windows/latest.yml
