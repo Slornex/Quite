@@ -13,15 +13,33 @@ function getDbPath(): string {
   return dbPath;
 }
 
+function getWindowIcon(): string | undefined {
+  const candidates = [
+    path.join(import.meta.dirname, '../build/icon.ico'),
+    path.join(import.meta.dirname, '../dist/icon.ico'),
+    path.join(import.meta.dirname, '../public/icon.ico'),
+    path.join(import.meta.dirname, '../dist/icon.png'),
+    path.join(import.meta.dirname, '../public/icon.png'),
+    path.join(import.meta.dirname, '../dist/logo.svg'),
+    path.join(import.meta.dirname, '../public/logo.svg'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 function createWindow() {
-  const iconPath = path.join(import.meta.dirname, '../public/logo.svg');
+  const iconPath = getWindowIcon();
 
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: iconPath,
     backgroundColor: '#212121',
     titleBarStyle: 'hidden',
     titleBarOverlay: {

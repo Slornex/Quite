@@ -62,7 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-3 pb-2 drag-region">
           <div className="flex items-center justify-between mb-3 px-1">
             <div className="flex items-center gap-2">
-              <img src="/logo.svg" alt="Quite" className="w-5 h-5 rounded-[5px]" />
+              <img src="./logo.svg" alt="Quite" className="w-5 h-5 rounded-[5px]" />
               <span className="font-semibold text-sm tracking-wide text-white">Quite</span>
             </div>
             <div className="flex items-center gap-1">
