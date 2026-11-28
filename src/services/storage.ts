@@ -96,28 +96,40 @@ export async function loadDatabase(): Promise<DatabaseSchema> {
 }
 
 export async function saveDatabase(data: DatabaseSchema): Promise<void> {
-  // Cache plaintext keys for the running session; persist keys to disk so
-  // provider configuration survives restarts.
-  const sanitized: DatabaseSchema = {
-    conversations: data.conversations,
-    settings: {
-      ...data.settings,
-      endpoints: data.settings.endpoints.map((e) => {
-        if (e.apiKey) {
-          sessionKeys.set(e.id, e.apiKey);
-        }
-        return e;
-      }),
-    },
-  };
-
-  const json = JSON.stringify(sanitized, null, 2);
-  try {
-    if (window.electronAPI?.dbSave) {
-      await window.electronAPI.dbSave(json);
+  // Cache plaintext keys in memory for the running session
+  for (const ep of data.settings.endpoints) {
+    if (ep.apiKey) {
+      sessionKeys.set(ep.id, ep.apiKey);
     }
-  } catch (err) {
-    console.error('Failed to save to electron db:', err);
   }
-  localStorage.setItem(STORAGE_KEY, json);
+
+  const isElectron = Boolean(window.electronAPI?.dbSave);
+
+  if (isElectron) {
+    // When running in Electron, the main process encrypts apiKeys with OS safeStorage (DPAPI/Keychain)
+    const json = JSON.stringify(data, null, 2);
+    try {
+      await window.electronAPI!.dbSave(json);
+    } catch (err) {
+      console.error('Failed to save to electron db:', err);
+    }
+  } else {
+    // Web/browser preview fallback: Never write plaintext API keys to unencrypted localStorage.
+    // Strip apiKey before saving to localStorage; runtime session uses sessionKeys in memory.
+    const sanitized: DatabaseSchema = {
+      conversations: data.conversations,
+      settings: {
+        ...data.settings,
+        endpoints: data.settings.endpoints.map((e) => ({
+          ...e,
+          apiKey: '',
+        })),
+      },
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized, null, 2));
+    } catch (err) {
+      console.error('Failed to save to localStorage:', err);
+    }
+  }
 }
