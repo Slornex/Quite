@@ -237,9 +237,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     ...settings,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
   });
-  const [activeEndpointEditId, setActiveEndpointEditId] = useState<string>(
-    settings.activeEndpointId || settings.endpoints[0]?.id || ''
-  );
+  const [activeEndpointEditId, setActiveEndpointEditId] = useState<string | null>(null);
   const [newModelId, setNewModelId] = useState('');
   const [newModelNickname, setNewModelNickname] = useState('');
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
@@ -267,6 +265,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const cancelProviderEditor = () => {
     setProviderDraft(null);
     setNewEndpointId(null);
+    setActiveEndpointEditId(null);
     setTemplateId(null);
     setOpenProviderEditor(false);
   };
@@ -281,9 +280,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ? fd.systemRoles.find((r) => r.id !== newSystemRoleId)?.id
             : fd.defaultSystemRoleId,
       }));
-      setActiveSystemRoleId(null);
       setNewSystemRoleId(null);
     }
+    setActiveSystemRoleId(null);
     setOpenSystemRoleEditor(false);
   };
 
@@ -295,9 +294,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ...settings,
       shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     });
-    setActiveEndpointEditId(
-      settings.activeEndpointId || settings.endpoints[0]?.id || ''
-    );
+    setActiveEndpointEditId(null);
     setCurrentTab('endpoints');
     setOpenProviderEditor(false);
     setOpenSystemRoleEditor(false);
@@ -437,7 +434,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         activeEndpointId: fd.activeEndpointId || draft.id,
       };
     });
-    setActiveEndpointEditId(draft.id);
+    setActiveEndpointEditId(null);
     setNewEndpointId(null);
     setTemplateId(null);
     setEditingModelId(null);
@@ -455,7 +452,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     setFormData(updated);
     if (activeEndpointEditId === id) {
-      setActiveEndpointEditId(remaining[0]?.id || '');
+      setActiveEndpointEditId(null);
     }
   };
 
@@ -998,6 +995,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             onClick={() => {
                               handleRemoveEndpoint(providerDraft.id);
                               setNewEndpointId(null);
+                              setActiveEndpointEditId(null);
                               setProviderDraft(null);
                               setOpenProviderEditor(false);
                             }}
@@ -1286,6 +1284,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => {
                       handleSaveSystemRole();
                       setNewSystemRoleId(null);
+                      setActiveSystemRoleId(null);
                       setOpenSystemRoleEditor(false);
                     }}
                     className="px-4 py-2 text-xs font-medium bg-white text-black hover:bg-zinc-200 rounded-lg transition-colors"
