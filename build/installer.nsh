@@ -57,41 +57,52 @@
 !macroend
 
 ; -----------------------------------------------------------------------------
-; 3. Dedicated Clean Installation Page (Placed directly after Directory Selection)
+; 3. Dedicated Clean Installation Page (Placed directly after Path Selection)
 ; -----------------------------------------------------------------------------
-Page custom PageCleanInstall PageCleanInstallLeave
+!macro customPageAfterChangeDir
+  Var CleanInstallCheckbox
+  Var CleanInstallLabel
 
-Function PageCleanInstall
-  nsDialogs::Create 1018
-  Pop $0
-  ${If} $0 == error
-    Abort
-  ${EndIf}
+  Page custom PageCleanInstall PageCleanInstallLeave
 
-  ; Checkbox: Clean installation (Default: Unchecked)
-  ${NSD_CreateCheckbox} 0 20u 100% 12u "Clean installation"
-  Pop $1
-  ${NSD_Uncheck} $1
+  Function PageCleanInstall
+    !insertmacro MUI_HEADER_TEXT "Clean installation" "Choose whether to reset existing application data."
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
 
-  ; Simplified explanation underneath
-  ${NSD_CreateLabel} 12u 36u 95% 24u "Resets your chat history and settings to start completely fresh."
-  Pop $2
+    ; Checkbox: Clean installation (Default: Unchecked)
+    ${NSD_CreateCheckbox} 0 20u 100% 12u "Clean installation"
+    Pop $CleanInstallCheckbox
+    ${NSD_Uncheck} $CleanInstallCheckbox
 
-  nsDialogs::Show
-FunctionEnd
+    ; Simplified explanation underneath
+    ${NSD_CreateLabel} 12u 36u 95% 24u "Deletes your old chat history, settings, and app data to start fresh."
+    Pop $CleanInstallLabel
 
-Function PageCleanInstallLeave
-  ${NSD_GetState} $1 $0
-  ${If} $0 == ${BST_CHECKED}
-    ; Wipes both lowercase and capitalized app data folders and caches
-    RMDir /r "$APPDATA\quite"
-    RMDir /r "$APPDATA\Quite"
-    RMDir /r "$LOCALAPPDATA\quite"
-    RMDir /r "$LOCALAPPDATA\Quite"
-    RMDir /r "$LOCALAPPDATA\quite-updater"
-    RMDir /r "$LOCALAPPDATA\Quite-updater"
-  ${EndIf}
-FunctionEnd
+    nsDialogs::Show
+  FunctionEnd
+
+  Function PageCleanInstallLeave
+    ${NSD_GetState} $CleanInstallCheckbox $0
+    ${If} $0 == ${BST_CHECKED}
+      ; Switch to current user context so $APPDATA / $LOCALAPPDATA resolve to
+      ; C:\Users\<user>\AppData instead of C:\ProgramData
+      SetShellVarContext current
+      RMDir /r "$APPDATA\quite"
+      RMDir /r "$APPDATA\Quite"
+      RMDir /r "$LOCALAPPDATA\quite"
+      RMDir /r "$LOCALAPPDATA\Quite"
+      RMDir /r "$LOCALAPPDATA\quite-updater"
+      RMDir /r "$LOCALAPPDATA\Quite-updater"
+      ${if} $installMode == "all"
+        SetShellVarContext all
+      ${endif}
+    ${EndIf}
+  FunctionEnd
+!macroend
 
 ; -----------------------------------------------------------------------------
 ; 4. Directory Validation: Prevent root drive selection
@@ -114,12 +125,17 @@ FunctionEnd
 !macroend
 
 ; -----------------------------------------------------------------------------
-; 6. Uninstaller Cleanup (Silent, no old popups)
+; 6. Uninstaller Cleanup (Silent, no popups)
 ; -----------------------------------------------------------------------------
 !macro customUnInstall
+  SetShellVarContext current
   RMDir /r "$APPDATA\quite"
   RMDir /r "$APPDATA\Quite"
   RMDir /r "$LOCALAPPDATA\quite"
   RMDir /r "$LOCALAPPDATA\Quite"
   RMDir /r "$LOCALAPPDATA\quite-updater"
+  RMDir /r "$LOCALAPPDATA\Quite-updater"
+  ${if} $installMode == "all"
+    SetShellVarContext all
+  ${endif}
 !macroend
