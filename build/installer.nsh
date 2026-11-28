@@ -57,37 +57,39 @@
 !macroend
 
 ; -----------------------------------------------------------------------------
-; 3. Custom Page: Installation Mode & Clean Installation Option
+; 3. Dedicated Clean Installation Page (Placed directly after Directory Selection)
 ; -----------------------------------------------------------------------------
-Page custom PageInstallOptions PageInstallOptionsLeave
+Page custom PageCleanInstall PageCleanInstallLeave
 
-Function PageInstallOptions
+Function PageCleanInstall
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 0 100% 24u "Configure installation options for Quite v${VERSION} on your system:"
+  ; Checkbox: Clean installation (Default: Unchecked)
+  ${NSD_CreateCheckbox} 0 20u 100% 12u "Clean installation"
   Pop $1
+  ${NSD_Uncheck} $1
 
-  ; Checkbox: Perform Clean Installation (Default: Unchecked)
-  ${NSD_CreateCheckbox} 0 28u 100% 12u "Perform Clean Installation (reset user data, cache, and existing files)"
+  ; Simplified explanation underneath
+  ${NSD_CreateLabel} 12u 36u 95% 24u "Resets your chat history and settings to start completely fresh."
   Pop $2
-  ${NSD_Uncheck} $2
-
-  ${NSD_CreateLabel} 0 44u 100% 36u "If checked, any previous conversations, local settings, and temporary app data in %APPDATA%\Quite will be completely erased prior to installation. External user files are never touched."
-  Pop $3
 
   nsDialogs::Show
 FunctionEnd
 
-Function PageInstallOptionsLeave
-  ${NSD_GetState} $2 $0
+Function PageCleanInstallLeave
+  ${NSD_GetState} $1 $0
   ${If} $0 == ${BST_CHECKED}
-    ; Clean installation selected: safely wipe previous profile data
+    ; Wipes both lowercase and capitalized app data folders and caches
+    RMDir /r "$APPDATA\quite"
     RMDir /r "$APPDATA\Quite"
+    RMDir /r "$LOCALAPPDATA\quite"
     RMDir /r "$LOCALAPPDATA\Quite"
+    RMDir /r "$LOCALAPPDATA\quite-updater"
+    RMDir /r "$LOCALAPPDATA\Quite-updater"
   ${EndIf}
 FunctionEnd
 
@@ -112,13 +114,12 @@ FunctionEnd
 !macroend
 
 ; -----------------------------------------------------------------------------
-; 6. Uninstaller Data Prompt (Strictly within Quite's managed scope)
+; 6. Uninstaller Cleanup (Silent, no old popups)
 ; -----------------------------------------------------------------------------
 !macro customUnInstall
-  MessageBox MB_YESNO|MB_ICONQUESTION \
-    "Do you also want to remove Quite application settings, chat history, and database?" \
-    IDNO skip_wipe
+  RMDir /r "$APPDATA\quite"
   RMDir /r "$APPDATA\Quite"
+  RMDir /r "$LOCALAPPDATA\quite"
   RMDir /r "$LOCALAPPDATA\Quite"
-  skip_wipe:
+  RMDir /r "$LOCALAPPDATA\quite-updater"
 !macroend
