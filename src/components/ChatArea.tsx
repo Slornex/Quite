@@ -1,0 +1,555 @@
+import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
+import {
+  ArrowUp,
+  Bot,
+  AlertCircle,
+  PanelLeft,
+  Copy,
+  Check,
+  RefreshCw,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
+  GitFork,
+  Network,
+} from 'lucide-react';
+import { ChatMessage, ModelGroup } from '../types';
+import { MarkdownContent } from './MarkdownContent';
+import { ModelSelector } from './ModelSelector';
+import { BranchDiagram } from './BranchDiagram';
+
+interface ChatAreaProps {
+  messages: ChatMessage[];
+  allMessages?: ChatMessage[];
+  onSelectBranch?: (messageId: string) => void;
+  onForkBranch?: (messageId: string) => void;
+  conversationTitle?: string;
+  conversationId?: string | null;
+  input: string;
+  onInputChange: (val: string) => void;
+  onSend: () => void;
+  isLoading: boolean;
+  activeModelName?: string;
+  errorMessage?: string | null;
+  isSidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
+  onRegenerate?: (messageId: string) => void;
+  onChangeVariant?: (messageId: string, dir: 1 | -1) => void;
+  onEditUserMessage?: (messageId: string, newText: string) => void;
+  groups?: ModelGroup[];
+  model?: string;
+  onSelectModel?: (model: string, endpointId: string) => void;
+  modelMenuOpen?: boolean;
+  onModelMenuOpenChange?: (open: boolean) => void;
+  /** Opens Settings → Providers when no provider/model is configured. */
+  onAddProvider?: () => void;
+  diagramOpen: boolean;
+  onDiagramOpenChange: (open: boolean) => void;
+}
+
+const LOADING_WORDS = [
+  'Thinking',
+  'Writing',
+  'Generating',
+  'Drafting',
+  'Processing',
+  'Composing',
+  'Reasoning',
+  'Formulating',
+];
+
+const LoadingDot: React.FC<{ delay: number }> = ({ delay }) => (
+  <span
+    className="loading-dot inline-block w-1 h-1 rounded-full bg-zinc-400"
+    style={{ animationDelay: `${delay}ms` }}
+  />
+);
+
+const LoadingIndicator: React.FC = () => {
+  const [wordIndex, setWordIndex] = useState(0);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setWordIndex((i) => (i + 1) % LOADING_WORDS.length);
+    }, 1800);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="relative flex h-2.5 w-2.5 items-center justify-center">
+        <span className="loading-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400/40" />
+        <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-400" />
+      </span>
+      <span
+        key={wordIndex}
+        className="loading-word shimmer-text text-xs font-medium tracking-wide"
+      >
+        {LOADING_WORDS[wordIndex]}
+      </span>
+      <span className="flex items-end gap-1 translate-y-[1px]">
+        <LoadingDot delay={0} />
+        <LoadingDot delay={150} />
+        <LoadingDot delay={300} />
+      </span>
+    </div>
+  );
+};
+
+const ActionButton: React.FC<{
+  onClick: () => void;
+  title: string;
+  disabled?: boolean;
+  children: React.ReactNode;
+}> = ({ onClick, title, disabled, children }) => (
+  <button
+    onClick={onClick}
+    title={title}
+    disabled={disabled}
+    className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-[#2f2f2f] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed no-drag"
+  >
+    {children}
+  </button>
+);
+
+export const ChatArea: React.FC<ChatAreaProps> = ({
+  messages,
+  allMessages,
+  onSelectBranch,
+  onForkBranch,
+  conversationTitle,
+  conversationId,
+  input,
+  onInputChange,
+  onSend,
+  isLoading,
+  errorMessage,
+  isSidebarOpen,
+  onToggleSidebar,
+  onRegenerate,
+  onChangeVariant,
+  onEditUserMessage,
+  activeModelName,
+  groups,
+  model,
+  onSelectModel,
+  modelMenuOpen = false,
+  onModelMenuOpenChange,
+  onAddProvider,
+  diagramOpen,
+  onDiagramOpenChange,
+}) => {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const stickToBottom = useRef<boolean>(true);
+  const scrollRaf = useRef<number | null>(null);
+  const conversationKeyRef = useRef<string>('');
+
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState<string>('');
+
+  // Leave room for the native window controls drawn over the title bar.
+  // Windows/Linux draw the minimise/maximise/close overlay on the right.
+  // `electronAPI` may be missing if the preload failed, so fall back to the UA.
+  const overlayPad = useMemo(() => {
+    if (typeof window === 'undefined') return 12;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const isElectron = !!window.electronAPI || /electron/i.test(ua);
+    if (!isElectron) return 12;
+    const platform =
+      window.electronAPI?.platform ||
+      (/mac/i.test(ua) && !/windows/i.test(ua) ? 'darwin' : 'win32');
+    return platform === 'darwin' ? 12 : 150;
+  }, []);
+
+  const tree = allMessages ?? messages;
+  const activePathIds = useMemo(
+    () => new Set(messages.map((m) => m.id)),
+    [messages]
+  );
+
+  // Precompute sibling positions once per tree instead of scanning the whole
+  // message list for every row on every streamed frame.
+  const siblingInfo = useMemo(() => {
+    const byParent = new Map<string, string[]>();
+    for (const m of tree) {
+      const key = m.parentId ?? 'root';
+      const group = byParent.get(key);
+      if (group) group.push(m.id);
+      else byParent.set(key, [m.id]);
+    }
+    const info = new Map<string, { index: number; total: number }>();
+    for (const m of tree) {
+      const group = byParent.get(m.parentId ?? 'root') || [];
+      if (group.length > 1) {
+        info.set(m.id, { index: group.indexOf(m.id), total: group.length });
+      }
+    }
+    return info;
+  }, [tree]);
+
+  const lastMessage = messages[messages.length - 1];
+
+  // Size the composer before the scroll effect measures the message list.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [input]);
+
+  const stopAutoScroll = () => {
+    if (scrollRaf.current !== null) {
+      cancelAnimationFrame(scrollRaf.current);
+      scrollRaf.current = null;
+    }
+  };
+
+  // Ease towards the bottom instead of teleporting, so new messages and
+  // streaming tokens glide into place rather than snapping the whole list.
+  const followBottom = () => {
+    stopAutoScroll();
+    const step = () => {
+      const el = scrollRef.current;
+      if (!el) {
+        scrollRaf.current = null;
+        return;
+      }
+      const target = el.scrollHeight - el.clientHeight;
+      const delta = target - el.scrollTop;
+      if (Math.abs(delta) < 0.75) {
+        el.scrollTop = target;
+        scrollRaf.current = null;
+        return;
+      }
+      el.scrollTop += delta * 0.3;
+      scrollRaf.current = requestAnimationFrame(step);
+    };
+    scrollRaf.current = requestAnimationFrame(step);
+  };
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const key = conversationId ?? messages[0]?.id ?? 'empty';
+    if (conversationKeyRef.current !== key) {
+      // Switching chats should land at the bottom instantly.
+      conversationKeyRef.current = key;
+      stopAutoScroll();
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    if (stickToBottom.current) followBottom();
+  }, [messages, isLoading, conversationId]);
+
+  useEffect(() => stopAutoScroll, []);
+
+  const handleScroll = () => {
+    // Ignore the scroll events produced by our own follow animation.
+    if (scrollRaf.current !== null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      onSend();
+    }
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1500);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  const startEdit = (m: ChatMessage) => {
+    setEditingId(m.id);
+    setEditText(m.content);
+  };
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditText('');
+  };
+  const commitEdit = (id: string) => {
+    onEditUserMessage?.(id, editText);
+    setEditingId(null);
+    setEditText('');
+  };
+
+  return (
+    <div className="flex-1 flex h-full bg-[#212121] overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
+        {/* Title / Top status minimal bar */}
+        <div
+          className="h-10 pl-3 flex items-center justify-between border-b border-[#2a2a2a]/40 drag-region shrink-0"
+          style={{ paddingRight: overlayPad }}
+        >
+          <div className="flex items-center">
+            {!isSidebarOpen && (
+              <button
+                onClick={onToggleSidebar}
+                title="Open sidebar"
+                className="sidebar-toggle-enter p-1.5 -ml-1 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={() => onDiagramOpenChange(true)}
+            title="Open conversation map (Ctrl+M)"
+            aria-label="Open conversation map"
+            className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#252525] transition-colors no-drag cursor-pointer"
+          >
+            <Network className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Messages Scroll Area */}
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          onWheel={stopAutoScroll}
+          onTouchStart={stopAutoScroll}
+          className="flex-1 overflow-y-auto px-6 py-6"
+        >
+          <div className="w-full max-w-3xl mx-auto space-y-6">
+            {messages.length === 0 ? (
+              <div className="min-h-[60vh] flex flex-col items-center justify-center text-center">
+                <div className="w-12 h-12 rounded-2xl bg-zinc-800/80 border border-zinc-700/60 flex items-center justify-center mb-4 text-zinc-300 shadow-md">
+                  <Bot className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-medium text-zinc-300">Start a new chat</p>
+              </div>
+            ) : (
+              messages.map((m) => {
+                const isUser = m.role === 'user';
+                const sibling = siblingInfo.get(m.id) ?? null;
+                const canSwap = !!sibling && sibling.total > 1;
+                const isEditing = editingId === m.id;
+                const isCopied = copiedId === m.id;
+                // The empty assistant node is the streaming slot: show the
+                // loader inside it so it never swaps elements (and jumps).
+                const isPendingReply =
+                  !isUser && isLoading && !m.content && m.id === lastMessage?.id;
+
+                return (
+                  <div
+                    key={m.id}
+                    className={`message-enter group flex gap-4 items-start ${
+                      isUser ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    <div
+                      className={`relative flex flex-col items-start ${
+                        isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="edit-pop-in w-full rounded-2xl px-4 py-3 bg-[#2f2f2f] border border-zinc-600">
+                          <textarea
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') cancelEdit();
+                              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                e.preventDefault();
+                                commitEdit(m.id);
+                              }
+                            }}
+                            rows={3}
+                            autoFocus
+                            className="w-full bg-transparent text-zinc-100 text-sm resize-none focus:outline-none"
+                          />
+                          <div className="flex justify-end gap-2 mt-2">
+                            <button
+                              onClick={cancelEdit}
+                              className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer no-drag"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              onClick={() => commitEdit(m.id)}
+                              className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors cursor-pointer no-drag"
+                            >
+                              Save &amp; Submit
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          onClick={
+                            isUser
+                              ? () => {
+                                  if (isLoading) return;
+                                  // Let a text selection finish instead of
+                                  // treating the release as an edit click.
+                                  const selection = window.getSelection();
+                                  if (selection && !selection.isCollapsed) return;
+                                  startEdit(m);
+                                }
+                              : undefined
+                          }
+                          title={isUser ? 'Click to edit' : undefined}
+                          className={`selectable-text px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                            isUser
+                              ? 'bg-[#374151] text-zinc-100 rounded-[14px_14px_14px_0] pr-6 shadow-sm cursor-pointer hover:bg-[#3d4757] transition-colors'
+                              : 'text-zinc-200 rounded-[14px_0_14px_14px] min-h-[46px]'
+                          }`}
+                        >
+                          {isUser ? (
+                            m.content
+                          ) : isPendingReply ? (
+                            <LoadingIndicator />
+                          ) : (
+                            <MarkdownContent content={m.content} className="break-words" />
+                          )}
+                        </div>
+                      )}
+
+                      {/* Hover actions */}
+                      {!isEditing && m.content && (
+                        <div
+                          className={`absolute top-full mt-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 ${
+                            isUser ? 'right-1' : 'left-1'
+                          }`}
+                        >
+                          <ActionButton
+                            onClick={() => handleCopy(m.id, m.content)}
+                            title={isCopied ? 'Copied' : 'Copy'}
+                          >
+                            {isCopied ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                          </ActionButton>
+
+                          {isUser ? (
+                            <ActionButton onClick={() => startEdit(m)} title="Edit">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </ActionButton>
+                          ) : (
+                            <ActionButton
+                              onClick={() => onRegenerate?.(m.id)}
+                              title="Regenerate (creates a branch)"
+                              disabled={isLoading}
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            </ActionButton>
+                          )}
+
+                          <ActionButton
+                            onClick={() => onForkBranch?.(m.id)}
+                            title="Fork to new chat"
+                            disabled={isLoading}
+                          >
+                            <GitFork className="w-3.5 h-3.5" />
+                          </ActionButton>
+
+                          {canSwap && (
+                            <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[#3a3a3a]">
+                              <ActionButton
+                                onClick={() => onChangeVariant?.(m.id, -1)}
+                                title="Previous branch"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </ActionButton>
+                              <span className="text-[11px] font-mono text-zinc-500 px-0.5 select-none">
+                                {sibling!.index + 1}/{sibling!.total}
+                              </span>
+                              <ActionButton
+                                onClick={() => onChangeVariant?.(m.id, 1)}
+                                title="Next branch"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </ActionButton>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+
+            {errorMessage && (
+              <div className="flex items-center gap-2.5 p-3.5 bg-red-950/40 border border-red-900/60 rounded-xl text-red-300 text-xs max-w-xl mx-auto">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom Typing Area */}
+        <div className="p-4 border-t border-transparent bg-gradient-to-t from-[#212121] via-[#212121] to-transparent">
+          <div className="w-full max-w-3xl mx-auto relative flex flex-col bg-[#2f2f2f] rounded-2xl border border-[#3f3f3f] shadow-lg focus-within:border-zinc-500 transition-colors">
+            <textarea
+              ref={textareaRef}
+              data-chat-input="true"
+              rows={1}
+              value={input}
+              onChange={(e) => onInputChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Message Quite..."
+              className="w-full bg-transparent text-zinc-100 placeholder-zinc-400 text-sm py-3.5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
+            />
+
+            <div className="flex items-center justify-start px-2 pb-2">
+              <ModelSelector
+                groups={groups || []}
+                value={model || ''}
+                onSelect={onSelectModel || (() => {})}
+                disabled={isLoading}
+                open={modelMenuOpen}
+                onOpenChange={onModelMenuOpenChange || (() => {})}
+                onAddProvider={onAddProvider}
+              />
+            </div>
+
+            <div className="absolute right-2.5 bottom-2.5">
+              <button
+                onClick={onSend}
+                disabled={isLoading || !input.trim()}
+                className={`p-2 rounded-xl transition-all ${
+                  input.trim() && !isLoading
+                    ? 'bg-white text-black hover:bg-zinc-200 cursor-pointer shadow'
+                    : 'bg-[#404040] text-zinc-500 cursor-not-allowed opacity-60'
+                }`}
+              >
+                <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+              </button>
+            </div>
+          </div>
+          <p className="text-[11px] text-center text-zinc-500 mt-2 select-none">
+            Quite can make mistakes. Verify important info.
+          </p>
+        </div>
+      </div>
+
+      <BranchDiagram
+        isOpen={diagramOpen}
+        onClose={() => onDiagramOpenChange(false)}
+        messages={tree}
+        activePathIds={activePathIds}
+        conversationTitle={conversationTitle}
+        onSelectBranch={(id) => onSelectBranch?.(id)}
+        onForkToNewChat={(id) => {
+          onForkBranch?.(id);
+          onDiagramOpenChange(false);
+        }}
+      />
+    </div>
+  );
+};

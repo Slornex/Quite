@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Quite</title>
+    <style>
+      @keyframes ellipsis {
+        0%,
+        100% {
+          transform: translateX(0);
+        }
+        33% {
+          transform: translateX(0.25em);
+        }
+        66% {
+          transform: translateX(0.5em);
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-[#212121] text-gray-100 antialiased h-screen overflow-hidden select-none">
+    <div id="root" class="h-full w-full"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

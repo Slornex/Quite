@@ -1,0 +1,799 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Conversation, AppSettings, ChatMessage, EndpointConfig, ModelGroup } from './types';
+import { loadDatabase, saveDatabase, defaultSettings } from './services/storage';
+import { sendChatMessage, generateChatTitle } from './services/ai';
+import { defaultShortcuts, matchShortcut } from './services/shortcuts';
+import { getActivePath, getPathTo, getSiblings, deepestLeaf } from './services/branches';
+import { Sidebar } from './components/Sidebar';
+import { ChatArea } from './components/ChatArea';
+import { SettingsModal } from './components/SettingsModal';
+import { CheckCircle, X } from 'lucide-react';
+
+/**
+ * Coalesce streamed deltas into a single React update per animation frame.
+ * Providers can emit dozens of chunks per second; re-rendering the app for
+ * every chunk makes the text appear in jittery bursts.
+ */
+function createTextFlusher(apply: (text: string) => void) {
+  let frame: number | null = null;
+  let latest = '';
+  let dirty = false;
+
+  const flush = () => {
+    frame = null;
+    if (!dirty) return;
+    dirty = false;
+    apply(latest);
+  };
+
+  return {
+    push(text: string) {
+      latest = text;
+      dirty = true;
+      if (frame === null) frame = requestAnimationFrame(flush);
+    },
+    flush() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      flush();
+    },
+    cancel() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      dirty = false;
+    },
+  };
+}
+
+export default function App() {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(defaultSettings);
+  // Async callbacks (e.g. title generation) should persist the latest settings,
+  // not the snapshot from when the request started.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const defaultSystemPrompt =
+    settings.systemRoles?.find((r) => r.id === settings.defaultSystemRoleId)?.prompt ||
+    settings.systemRoles?.[0]?.prompt ||
+    '';
+  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [input, setInput] = useState<string>('');
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }>>([]);
+  const [preferredModel, setPreferredModel] = useState<string | null>(null);
+  const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
+  const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
+
+  // Initial database load
+  useEffect(() => {
+    async function init() {
+      const db = await loadDatabase();
+      setConversations(db.conversations || []);
+      setSettings(db.settings || defaultSettings);
+      if (db.conversations && db.conversations.length > 0) {
+        setActiveId(db.conversations[0].id);
+      }
+    }
+    init();
+  }, []);
+
+  // Save changes to database whenever conversations or settings change
+  const persistState = (newConvs: Conversation[], newSettings: AppSettings) => {
+    saveDatabase({
+      conversations: newConvs,
+      settings: newSettings,
+    });
+  };
+
+  const activeConversation = conversations.find((c) => c.id === activeId);
+
+  // Everything the user can see: the path from the root to the active leaf.
+  const activePath = activeConversation
+    ? getActivePath(activeConversation.messages, activeConversation.activeLeafId)
+    : [];
+
+  /** Jump to a node: reveal the newest reply down that branch. */
+  const handleSelectBranch = (messageId: string) => {
+    if (isLoading) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (!c.messages.some((m) => m.id === messageId)) return c;
+        const leaf = deepestLeaf(c.messages, messageId);
+        return { ...c, activeLeafId: leaf?.id ?? messageId };
+      });
+      persistState(next, settings);
+      return next;
+    });
+  };
+
+  /** Copies the path up to `messageId` into a brand new conversation. */
+  const handleForkToNewChat = (messageId: string) => {
+    const conv = activeConversation;
+    if (!conv) return;
+    const path = getActivePath(conv.messages, messageId);
+    if (path.length === 0) return;
+
+    const firstUser = path.find((m) => m.role === 'user');
+    const baseTitle =
+      (firstUser?.content || conv.title || 'Forked chat')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 40) || 'Forked chat';
+
+    // Mark forks so they are easy to spot in the sidebar.
+    const taken = new Set(conversations.map((c) => c.title));
+    let title = `${baseTitle} (fork)`;
+    let n = 2;
+    while (taken.has(title)) {
+      title = `${baseTitle} (fork ${n})`;
+      n += 1;
+    }
+
+    const forked: Conversation = {
+      id: 'chat-' + Date.now(),
+      title,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      endpointId: conv.endpointId,
+      model: conv.model,
+      systemPrompt: conv.systemPrompt,
+      messages: path.map((m) => ({ ...m })),
+      activeLeafId: path[path.length - 1].id,
+    };
+
+    const updated = [forked, ...conversations];
+    setConversations(updated);
+    setActiveId(forked.id);
+    setErrorMessage(null);
+    persistState(updated, settings);
+    addToast('success', 'Forked into a new chat.');
+  };
+
+  const activeEndpoint =
+    settings.endpoints.find((e) => e.id === settings.activeEndpointId) ||
+    settings.endpoints[0];
+
+  const isEndpointReady = (e?: EndpointConfig) =>
+    !!e &&
+    !!e.baseUrl &&
+    !!e.baseUrl.trim() &&
+    (e.models?.length ?? 0) > 0;
+
+  // All models from fulfilled providers, grouped by provider.
+  const modelGroups: ModelGroup[] = settings.endpoints
+    .filter((e) => isEndpointReady(e))
+    .map((e) => ({
+      provider: e.name?.trim() || 'Provider',
+      endpointId: e.id,
+      models: e.models ?? [],
+    }))
+    .filter((g) => g.models.length > 0);
+
+  const activeModel =
+    activeConversation?.model ||
+    preferredModel ||
+    (settings.activeEndpointId
+      ? settings.endpoints.find((e) => e.id === settings.activeEndpointId)?.models[0]?.id
+      : undefined) ||
+    '';
+
+  const handleSelectModel = (model: string, endpointId: string) => {
+    setPreferredModel(model);
+
+    const nextSettings: AppSettings = { ...settings, activeEndpointId: endpointId };
+    setSettings(nextSettings);
+
+    let nextConvs = conversations;
+    if (activeId) {
+      nextConvs = conversations.map((c) =>
+        c.id === activeId ? { ...c, model, endpointId, updatedAt: Date.now() } : c
+      );
+      setConversations(nextConvs);
+    }
+
+    persistState(nextConvs, nextSettings);
+  };
+
+  const handleNewChat = useCallback(() => {
+    // Already sitting in a blank chat: focus the composer instead of stacking
+    // another empty conversation on top of it.
+    if (activeConversation && activeConversation.messages.length === 0) {
+      document
+        .querySelector<HTMLTextAreaElement>('[data-chat-input]')
+        ?.focus();
+      return;
+    }
+
+    const newConv: Conversation = {
+      id: 'chat-' + Date.now(),
+      title: 'New chat',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      endpointId: settings.activeEndpointId,
+      model: preferredModel || activeEndpoint?.models[0]?.id,
+      messages: [],
+    };
+    const updated = [newConv, ...conversations];
+    setConversations(updated);
+    setActiveId(newConv.id);
+    persistState(updated, settings);
+    setErrorMessage(null);
+  }, [
+    activeConversation,
+    conversations,
+    settings,
+    preferredModel,
+    activeEndpoint,
+  ]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const sc = { ...defaultShortcuts, ...(settings.shortcuts || {}) };
+    // Migrate legacy state where model selector still used the focus-input key.
+    if (sc.modelSelector && sc.modelSelector === sc.focusInput) {
+      sc.modelSelector = defaultShortcuts.modelSelector;
+    }
+
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typingElsewhere =
+        !!target?.closest?.('input, textarea, [contenteditable="true"]') &&
+        !target?.closest?.('[data-chat-input]');
+
+      if (matchShortcut(e, sc.toggleSidebar)) {
+        e.preventDefault();
+        setIsSidebarOpen((v) => !v);
+        return;
+      }
+
+      // Focus the message box (toggle in / out).
+      if (matchShortcut(e, sc.focusInput)) {
+        if (typingElsewhere) return;
+        const el = document.querySelector(
+          '[data-chat-input]'
+        ) as HTMLTextAreaElement | null;
+        if (!el) return;
+        e.preventDefault();
+        if (document.activeElement === el) {
+          el.blur();
+        } else {
+          el.focus();
+        }
+        return;
+      }
+
+      if (matchShortcut(e, sc.modelSelector)) {
+        if (typingElsewhere) return;
+        e.preventDefault();
+        setModelMenuOpen(true);
+        return;
+      }
+
+      if (matchShortcut(e, sc.openSettings)) {
+        e.preventDefault();
+        setIsSettingsOpen((v) => !v);
+        return;
+      }
+
+      if (matchShortcut(e, sc.toggleMap)) {
+        if (isSettingsOpen) return;
+        e.preventDefault();
+        setDiagramOpen((v) => !v);
+        return;
+      }
+
+      if (matchShortcut(e, sc.newChat)) {
+        e.preventDefault();
+        handleNewChat();
+        return;
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [settings.shortcuts, isSettingsOpen, handleNewChat]);
+
+  const handleDeleteConversation = (id: string) => {
+    const updated = conversations.filter((c) => c.id !== id);
+    setConversations(updated);
+    if (activeId === id) {
+      setActiveId(updated.length > 0 ? updated[0].id : null);
+    }
+    persistState(updated, settings);
+  };
+
+  const handleSaveSettings = (newSettings: AppSettings) => {
+    setSettings(newSettings);
+    persistState(conversations, newSettings);
+    addToast('success', 'Settings saved.');
+  };
+
+  const addToast = useCallback((type: 'success' | 'info' | 'warn' | 'error', text: string) => {
+    const id = Date.now().toString();
+    setToasts((prev) => [...prev, { id, type, text }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  // Ask the active model for a short, human title on the first message.
+  const generateTitleForConversation = async (
+    convId: string,
+    firstMessage: string,
+    endpoint: EndpointConfig,
+    model: string,
+    fallbackTitle: string
+  ) => {
+    try {
+      const generated = await generateChatTitle({
+        endpoint,
+        model,
+        userMessage: firstMessage,
+      });
+      if (!generated) return;
+      setConversations((prev) => {
+        const next = prev.map((c) =>
+          c.id === convId &&
+          (c.title === fallbackTitle || c.title === 'New chat')
+            ? { ...c, title: generated, updatedAt: Date.now() }
+            : c
+        );
+        persistState(next, settingsRef.current);
+        return next;
+      });
+    } catch {
+      // Naming is a nice-to-have; keep the fallback title on failure.
+    }
+  };
+
+  const handleSendMessage = async () => {
+    if (!input.trim() || isLoading) return;
+
+    if (!isEndpointReady(activeEndpoint)) {
+      setErrorMessage('Please add or configure a provider in Settings.');
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    setErrorMessage(null);
+
+    let targetConv = activeConversation;
+    let currentConvs = [...conversations];
+
+    // If no conversation is active, create one
+    if (!targetConv) {
+      const newConv: Conversation = {
+        id: 'chat-' + Date.now(),
+        title: input.trim().slice(0, 30) || 'New chat',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        endpointId: settings.activeEndpointId,
+        model: preferredModel || activeEndpoint?.models[0]?.id,
+        messages: [],
+      };
+      currentConvs = [newConv, ...conversations];
+      targetConv = newConv;
+      setActiveId(newConv.id);
+    }
+
+    const basePath = getActivePath(targetConv.messages, targetConv.activeLeafId);
+    const parentId = basePath.length ? basePath[basePath.length - 1].id : null;
+
+    const userMessage: ChatMessage = {
+      id: 'msg-' + Date.now(),
+      role: 'user',
+      content: input.trim(),
+      timestamp: Date.now(),
+      parentId,
+    };
+
+    const assistantPlaceholderId = 'msg-' + (Date.now() + 1);
+    const assistantMessage: ChatMessage = {
+      id: assistantPlaceholderId,
+      role: 'assistant',
+      content: '',
+      timestamp: Date.now(),
+      parentId: userMessage.id,
+    };
+
+    const updatedMessages = [...basePath, userMessage];
+
+    // First message of the chat: the model will name the conversation once the
+    // reply lands (fall back to a snippet in the meantime).
+    const isFirstMessage = targetConv.messages.length === 0;
+
+    // If conversation title is default, update it with first prompt
+    const updatedTitle =
+      targetConv.title === 'New chat'
+        ? input.trim().slice(0, 30)
+        : targetConv.title;
+
+    // Append both nodes to the tree and follow the new assistant leaf.
+    const convWithPlaceholder: Conversation = {
+      ...targetConv,
+      title: updatedTitle,
+      updatedAt: Date.now(),
+      messages: [...targetConv.messages, userMessage, assistantMessage],
+      activeLeafId: assistantPlaceholderId,
+    };
+
+    const updatedConvs = currentConvs.map((c) =>
+      c.id === targetConv!.id ? convWithPlaceholder : c
+    );
+
+    setConversations(updatedConvs);
+    setInput('');
+    setIsLoading(true);
+
+    const flusher = createTextFlusher((text) => {
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== targetConv!.id) return c;
+          return {
+            ...c,
+            messages: c.messages.map((m) =>
+              m.id === assistantPlaceholderId ? { ...m, content: text } : m
+            ),
+          };
+        })
+      );
+    });
+
+    try {
+      let accumulatedContent = '';
+
+      await sendChatMessage({
+        endpoint: activeEndpoint,
+        model: targetConv.model || activeEndpoint?.models[0]?.id,
+        systemPrompt: targetConv.systemPrompt || defaultSystemPrompt,
+        messages: updatedMessages,
+        onDelta: (delta) => {
+          accumulatedContent += delta;
+          flusher.push(accumulatedContent);
+        },
+      });
+
+      flusher.flush();
+
+      // Save to persistence once completed
+      setConversations((latestConvs) => {
+        persistState(latestConvs, settings);
+        return latestConvs;
+      });
+
+      if (isFirstMessage) {
+        void generateTitleForConversation(
+          targetConv.id,
+          userMessage.content,
+          activeEndpoint,
+          targetConv.model || activeEndpoint.models[0]?.id || '',
+          updatedTitle
+        );
+      }
+    } catch (err: any) {
+      flusher.cancel();
+      console.error('Chat error:', err);
+      setErrorMessage(err.message || 'Failed to send message. Please check provider and API key.');
+      addToast('error', err.message || 'Failed to send message.');
+      
+      // Drop the empty assistant node; keep the user message as the visible tip.
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== targetConv!.id) return c;
+          return {
+            ...c,
+            messages: c.messages.filter((m) => m.id !== assistantPlaceholderId),
+            activeLeafId: userMessage.id,
+          };
+        })
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRegenerate = async (messageId: string) => {
+    if (isLoading) return;
+    const conv = activeConversation;
+    if (!conv) return;
+    if (!isEndpointReady(activeEndpoint)) {
+      setErrorMessage('Please add or configure a provider in Settings.');
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    const target = conv.messages.find((m) => m.id === messageId);
+    if (!target || target.role !== 'assistant') return;
+
+    const parentId = target.parentId ?? null;
+    const contextMessages = getPathTo(conv.messages, parentId);
+    const replyId = 'msg-' + Date.now();
+
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    // Add a sibling reply instead of overwriting the old one, so the previous
+    // answer stays available as a branch in the tree.
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id !== conv.id
+          ? c
+          : {
+              ...c,
+              updatedAt: Date.now(),
+              messages: [
+                ...c.messages,
+                {
+                  id: replyId,
+                  role: 'assistant' as const,
+                  content: '',
+                  timestamp: Date.now(),
+                  parentId,
+                },
+              ],
+              activeLeafId: replyId,
+            }
+      )
+    );
+
+    try {
+      let acc = '';
+      const flusher = createTextFlusher((text) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id !== conv.id
+              ? c
+              : {
+                  ...c,
+                  updatedAt: Date.now(),
+                  messages: c.messages.map((m) =>
+                    m.id === replyId ? { ...m, content: text } : m
+                  ),
+                }
+          )
+        );
+      });
+
+      await sendChatMessage({
+        endpoint: activeEndpoint,
+        model: conv.model || activeEndpoint?.models[0]?.id,
+        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
+        messages: contextMessages,
+        onDelta: (delta) => {
+          acc += delta;
+          flusher.push(acc);
+        },
+      });
+
+      flusher.flush();
+
+      setConversations((prev) => {
+        persistState(prev, settings);
+        return prev;
+      });
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to regenerate response.');
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id !== conv.id
+            ? c
+            : {
+                ...c,
+                messages: c.messages.filter((m) => m.id !== replyId),
+                activeLeafId: target.id,
+              }
+        )
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCycleVariant = (messageId: string, dir: 1 | -1) => {
+    if (isLoading) return;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        const node = c.messages.find((m) => m.id === messageId);
+        if (!node) return c;
+        const siblings = getSiblings(c.messages, messageId);
+        if (siblings.length < 2) return c;
+        const idx = siblings.findIndex((s) => s.id === messageId);
+        const target = siblings[(idx + dir + siblings.length) % siblings.length];
+        const leaf = deepestLeaf(c.messages, target.id);
+        return { ...c, activeLeafId: leaf?.id ?? target.id };
+      });
+      persistState(next, settings);
+      return next;
+    });
+  };
+
+  const handleEditUserMessage = async (messageId: string, newText: string) => {
+    const text = newText.trim();
+    if (!text || isLoading) return;
+    const conv = activeConversation;
+    if (!conv) return;
+    if (!isEndpointReady(activeEndpoint)) {
+      setErrorMessage('Please add or configure a provider in Settings.');
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    const target = conv.messages.find((m) => m.id === messageId);
+    if (!target || target.role !== 'user') return;
+
+    const parentId = target.parentId ?? null;
+    const contextBefore = getPathTo(conv.messages, parentId);
+
+    const newUser: ChatMessage = {
+      id: 'msg-' + Date.now(),
+      role: 'user',
+      content: text,
+      timestamp: Date.now(),
+      parentId,
+    };
+    const newAssistant: ChatMessage = {
+      id: 'msg-' + (Date.now() + 1),
+      role: 'assistant',
+      content: '',
+      timestamp: Date.now(),
+      parentId: newUser.id,
+    };
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id !== conv.id
+          ? c
+          : {
+              ...c,
+              updatedAt: Date.now(),
+              messages: [...c.messages, newUser, newAssistant],
+              activeLeafId: newAssistant.id,
+            }
+      )
+    );
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      let acc = '';
+      const flusher = createTextFlusher((text) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id !== conv.id
+              ? c
+              : {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === newAssistant.id ? { ...m, content: text } : m
+                  ),
+                }
+          )
+        );
+      });
+
+      await sendChatMessage({
+        endpoint: activeEndpoint,
+        model: conv.model || activeEndpoint?.models[0]?.id,
+        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
+        messages: [...contextBefore, newUser],
+        onDelta: (delta) => {
+          acc += delta;
+          flusher.push(acc);
+        },
+      });
+
+      flusher.flush();
+
+      setConversations((prev) => {
+        persistState(prev, settings);
+        return prev;
+      });
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to regenerate response.');
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id !== conv.id
+            ? c
+            : {
+                ...c,
+                messages: c.messages.filter((m) => m.id !== newAssistant.id),
+                activeLeafId: target.id,
+              }
+        )
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-[#212121]">
+      <Sidebar
+        conversations={conversations}
+        activeId={activeId}
+        onSelectConversation={(id) => {
+          setActiveId(id);
+          setErrorMessage(null);
+        }}
+        onNewChat={handleNewChat}
+        onDeleteConversation={handleDeleteConversation}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        isOpen={isSidebarOpen}
+        onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}
+        settings={settings}
+      />
+
+      <main className="flex-1 flex flex-col h-full overflow-hidden">
+        <ChatArea
+          messages={activePath}
+          allMessages={activeConversation?.messages || []}
+          onSelectBranch={handleSelectBranch}
+          onForkBranch={handleForkToNewChat}
+          conversationTitle={activeConversation?.title}
+          conversationId={activeId}
+          input={input}
+          onInputChange={setInput}
+          onSend={handleSendMessage}
+          isLoading={isLoading}
+          errorMessage={errorMessage}
+          isSidebarOpen={isSidebarOpen}
+          onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+          onRegenerate={handleRegenerate}
+          onChangeVariant={handleCycleVariant}
+          onEditUserMessage={handleEditUserMessage}
+          groups={modelGroups}
+          model={activeModel}
+          onSelectModel={handleSelectModel}
+          modelMenuOpen={modelMenuOpen}
+          onModelMenuOpenChange={setModelMenuOpen}
+          onAddProvider={() => setIsSettingsOpen(true)}
+          diagramOpen={diagramOpen}
+          onDiagramOpenChange={setDiagramOpen}
+        />
+      </main>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={settings}
+        onSave={handleSaveSettings}
+      />
+
+      {toasts.map((t) => (
+        <Toast key={t.id} toast={t} onDismiss={dismissToast} />
+      ))}
+    </div>
+  );
+}
+
+function Toast({ toast, onDismiss }: { toast: { id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }; onDismiss: (id: string) => void }) {
+  const colors: Record<string, string> = {
+    success: 'bg-emerald-900/90 border-emerald-500/40 text-emerald-100',
+    info: 'bg-blue-900/90 border-blue-500/40 text-blue-100',
+    warn: 'bg-amber-900/90 border-amber-500/40 text-amber-100',
+    error: 'bg-rose-900/90 border-rose-500/40 text-rose-100',
+  };
+
+  return (
+    <div
+      className={`fixed bottom-4 left-4 z-50 px-4 py-3 rounded-lg border text-sm font-medium shadow-lg backdrop-blur-sm animate-in fade-in slide-in-from-bottom-2 duration-300 ${colors[toast.type]}`}
+    >
+      <div className="flex items-center gap-2">
+        <CheckCircle className="w-4 h-4 shrink-0" />
+        <span>{toast.text}</span>
+        <button
+          onClick={() => onDismiss(toast.id)}
+          className="ml-auto shrink-0 opacity-70 hover:opacity-100"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </div>
+    </div>
+  );
+}

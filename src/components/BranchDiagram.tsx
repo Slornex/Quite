@@ -1,0 +1,521 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  X,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  GitFork,
+  CornerDownRight,
+} from 'lucide-react';
+import { ChatMessage } from '../types';
+import { layoutTree } from '../services/branches';
+
+interface BranchDiagramProps {
+  isOpen: boolean;
+  onClose: () => void;
+  messages: ChatMessage[];
+  activePathIds: Set<string>;
+  conversationTitle?: string;
+  onSelectBranch: (messageId: string) => void;
+  onForkToNewChat: (messageId: string) => void;
+}
+
+interface View {
+  k: number;
+  tx: number;
+  ty: number;
+}
+
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(Math.max(v, min), max);
+
+const roleLabel = (role: ChatMessage['role']) =>
+  role === 'user' ? 'You' : role === 'assistant' ? 'Assistant' : 'System';
+
+export const BranchDiagram: React.FC<BranchDiagramProps> = ({
+  isOpen,
+  onClose,
+  messages,
+  activePathIds,
+  conversationTitle,
+  onSelectBranch,
+  onForkToNewChat,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [view, setView] = useState<View>({ k: 1, tx: 0, ty: 0 });
+  const [animating, setAnimating] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<{
+    id: string;
+    clientX: number;
+    clientY: number;
+  } | null>(null);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+
+  const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(
+    null
+  );
+  const winDragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(
+    null
+  );
+  // Pointer events can fire faster than the display refreshes; coalesce them
+  // into one state update per frame so dragging tracks the cursor smoothly.
+  const panFrame = useRef<number | null>(null);
+  const pendingPan = useRef<{ tx: number; ty: number } | null>(null);
+  const winFrame = useRef<number | null>(null);
+  const pendingWin = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(
+    () => () => {
+      if (panFrame.current !== null) cancelAnimationFrame(panFrame.current);
+      if (winFrame.current !== null) cancelAnimationFrame(winFrame.current);
+    },
+    []
+  );
+
+  const layout = useMemo(() => layoutTree(messages), [messages]);
+
+  const forkIds = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of messages) {
+      if (!m.parentId) continue;
+      counts.set(m.parentId, (counts.get(m.parentId) ?? 0) + 1);
+    }
+    const ids = new Set<string>();
+    counts.forEach((n, id) => {
+      if (n > 1) ids.add(id);
+    });
+    return ids;
+  }, [messages]);
+
+  const fit = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const cw = el.clientWidth;
+    const ch = el.clientHeight;
+    if (!cw || !ch || layout.nodes.length === 0) return;
+
+    const pad = 90;
+    const k = Math.min(
+      (cw - pad) / Math.max(layout.width + 70, 1),
+      (ch - pad) / Math.max(layout.height + 70, 1),
+      1.4
+    );
+    const cx = layout.minX + layout.width / 2;
+    const cy = layout.minY + layout.height / 2;
+
+    setAnimating(true);
+    setView({ k, tx: cw / 2 - cx * k, ty: ch / 2 - cy * k });
+  }, [layout]);
+
+  // Fit whenever the window opens or the tree changes size.
+  useEffect(() => {
+    if (!isOpen) return;
+    const raf = requestAnimationFrame(fit);
+    return () => cancelAnimationFrame(raf);
+  }, [isOpen, fit]);
+
+  // Refit when the container is resized.
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+    };
+  }, [isOpen, fit]);
+
+  // Wheel zoom needs a non-passive listener.
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      setAnimating(false);
+      setView((v) => {
+        const k = clamp(v.k * Math.exp(-e.deltaY * 0.0015), 0.15, 4);
+        const r = k / v.k;
+        return { k, tx: px - (px - v.tx) * r, ty: py - (py - v.ty) * r };
+      });
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [isOpen]);
+
+  // Reset window offset and selection on open.
+  useEffect(() => {
+    if (!isOpen) return;
+    setPos({ x: 0, y: 0 });
+    const lastActive = [...messages].reverse().find((m) => activePathIds.has(m.id));
+    setSelectedId(lastActive ? lastActive.id : messages.length ? messages[messages.length - 1].id : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  const zoomBy = (factor: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const cx = el.clientWidth / 2;
+    const cy = el.clientHeight / 2;
+    setAnimating(true);
+    setView((v) => {
+      const k = clamp(v.k * factor, 0.15, 4);
+      const r = k / v.k;
+      return { k, tx: cx - (cx - v.tx) * r, ty: cy - (cy - v.ty) * r };
+    });
+  };
+
+  const onPanDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0) return;
+    panRef.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+    setAnimating(false);
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onPanMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const d = panRef.current;
+    if (!d) return;
+    pendingPan.current = {
+      tx: d.tx + (e.clientX - d.x),
+      ty: d.ty + (e.clientY - d.y),
+    };
+    if (panFrame.current === null) {
+      panFrame.current = requestAnimationFrame(() => {
+        panFrame.current = null;
+        const p = pendingPan.current;
+        pendingPan.current = null;
+        if (p) setView((v) => ({ ...v, tx: p.tx, ty: p.ty }));
+      });
+    }
+  };
+
+  const onPanUp = () => {
+    panRef.current = null;
+    if (panFrame.current !== null) {
+      cancelAnimationFrame(panFrame.current);
+      panFrame.current = null;
+    }
+    const p = pendingPan.current;
+    pendingPan.current = null;
+    if (p) setView((v) => ({ ...v, tx: p.tx, ty: p.ty }));
+    setDragging(false);
+  };
+
+  const onHeaderDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    winDragRef.current = { x: e.clientX, y: e.clientY, px: pos.x, py: pos.y };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onHeaderMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = winDragRef.current;
+    if (!d) return;
+    pendingWin.current = {
+      x: d.px + (e.clientX - d.x),
+      y: d.py + (e.clientY - d.y),
+    };
+    if (winFrame.current === null) {
+      winFrame.current = requestAnimationFrame(() => {
+        winFrame.current = null;
+        const p = pendingWin.current;
+        pendingWin.current = null;
+        if (p) setPos(p);
+      });
+    }
+  };
+
+  const onHeaderUp = () => {
+    winDragRef.current = null;
+    if (winFrame.current !== null) {
+      cancelAnimationFrame(winFrame.current);
+      winFrame.current = null;
+    }
+    const p = pendingWin.current;
+    pendingWin.current = null;
+    if (p) setPos(p);
+  };
+
+  const selected = selectedId
+    ? messages.find((m) => m.id === selectedId) ?? null
+    : null;
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="relative flex flex-col w-[min(1080px,94vw)] h-[min(720px,88vh)] rounded-2xl border border-[#3a3a3a] bg-[#1b1b1b] shadow-2xl overflow-hidden window-enter"
+        style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
+      >
+        {/* Window header (drag handle) */}
+        <div
+          onPointerDown={onHeaderDown}
+          onPointerMove={onHeaderMove}
+          onPointerUp={onHeaderUp}
+          onPointerCancel={onHeaderUp}
+          className="h-11 px-4 flex items-center gap-3 border-b border-[#2f2f2f] bg-[#1f1f1f] cursor-grab active:cursor-grabbing select-none shrink-0"
+        >
+          <GitFork className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="text-xs font-semibold text-zinc-200 shrink-0">
+            Conversation map
+          </span>
+          {conversationTitle && (
+            <span className="text-[11px] text-zinc-500 truncate min-w-0">
+              {conversationTitle}
+            </span>
+          )}
+
+          <div
+            className="ml-auto flex items-center gap-0.5"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => zoomBy(0.8)}
+              title="Zoom out"
+              aria-label="Zoom out"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <span className="w-11 text-center text-[10px] font-mono text-zinc-500 tabular-nums select-none">
+              {Math.round(view.k * 100)}%
+            </span>
+            <button
+              onClick={() => zoomBy(1.25)}
+              title="Zoom in"
+              aria-label="Zoom in"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              onClick={fit}
+              title="Fit to window"
+              aria-label="Fit to window"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+            <div className="w-px h-4 bg-[#3a3a3a] mx-1" />
+            <button
+              onClick={onClose}
+              title="Close"
+              aria-label="Close conversation map"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Graph */}
+        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-[#181818]">
+          {layout.nodes.length === 0 ? (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">
+              No messages yet.
+            </div>
+          ) : (
+            <svg
+              className="w-full h-full select-none"
+              style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
+              onPointerDown={onPanDown}
+              onPointerMove={onPanMove}
+              onPointerUp={onPanUp}
+              onPointerCancel={onPanUp}
+            >
+              <g
+                style={{
+                  transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.k})`,
+                  transformOrigin: '0 0',
+                  willChange: 'transform',
+                  transition: animating
+                    ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    : 'none',
+                }}
+              >
+                {layout.edges.map((edge) => {
+                  const active =
+                    activePathIds.has(edge.parentId) &&
+                    activePathIds.has(edge.childId);
+                  const midY = (edge.y1 + edge.y2) / 2;
+                  return (
+                    <path
+                      key={edge.id}
+                      d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2 - 9}`}
+                      fill="none"
+                      stroke={active ? '#10b981' : '#3f3f46'}
+                      strokeWidth={active ? 2 : 1.5}
+                      strokeLinecap="round"
+                      opacity={active ? 0.95 : 0.65}
+                      style={{ transition: 'stroke 160ms ease, stroke-width 160ms ease' }}
+                    />
+                  );
+                })}
+
+                {layout.nodes.map((node) => {
+                  const active = activePathIds.has(node.message.id);
+                  const isSelected = selectedId === node.message.id;
+                  const isHovered = hovered?.id === node.message.id;
+                  const isFork = forkIds.has(node.message.id);
+
+                  return (
+                    <g
+                      key={node.message.id}
+                      transform={`translate(${node.x} ${node.y})`}
+                      className="cursor-pointer"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => setSelectedId(node.message.id)}
+                      onPointerEnter={(e) =>
+                        setHovered({
+                          id: node.message.id,
+                          clientX: e.clientX,
+                          clientY: e.clientY,
+                        })
+                      }
+                      onPointerMove={(e) =>
+                        setHovered((h) =>
+                          h && h.id === node.message.id
+                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
+                            : h
+                        )
+                      }
+                      onPointerLeave={() => setHovered(null)}
+                    >
+                      {/* hit target */}
+                      <circle r={13} fill="transparent" />
+
+                      {isFork && (
+                        <circle
+                          r={12}
+                          fill="none"
+                          stroke={active ? '#10b981' : '#52525b'}
+                          strokeWidth={1}
+                          strokeDasharray="2 3"
+                          opacity={0.7}
+                        />
+                      )}
+
+                      <circle
+                        r={isHovered || isSelected ? 8.5 : 6.5}
+                        fill={active ? '#10b981' : '#52525b'}
+                        stroke={active ? '#6ee7b7' : '#3f3f46'}
+                        strokeWidth={1.5}
+                        style={{ transition: 'r 140ms ease, fill 160ms ease' }}
+                      />
+
+                      {isSelected && (
+                        <circle
+                          r={12.5}
+                          fill="none"
+                          stroke="#34d399"
+                          strokeWidth={1.5}
+                          opacity={0.85}
+                        />
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+          )}
+
+          {/* Hover tooltip */}
+          {hovered &&
+            (() => {
+              const m = messages.find((x) => x.id === hovered.id);
+              if (!m) return null;
+              const left = Math.max(
+                8,
+                Math.min(hovered.clientX + 16, window.innerWidth - 292)
+              );
+              const placeAbove = hovered.clientY > 210;
+              const top = placeAbove
+                ? hovered.clientY - 18
+                : hovered.clientY + 18;
+              return createPortal(
+                <div
+                  className="fixed z-[70] w-[276px] rounded-xl border border-[#3f3f3f] bg-[#242424]/95 backdrop-blur px-3 py-2 shadow-xl pointer-events-none"
+                  style={{
+                    left,
+                    top,
+                    transform: placeAbove ? 'translateY(-100%)' : undefined,
+                  }}
+                >
+                  <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1">
+                    {roleLabel(m.role)}
+                  </div>
+                  <p className="text-[11px] leading-4 text-zinc-200 max-h-36 overflow-hidden whitespace-pre-wrap break-words">
+                    {m.content || '(empty message)'}
+                  </p>
+                </div>,
+                document.body
+              );
+            })()}
+        </div>
+
+        {/* Footer: selected node actions */}
+        <div className="h-[76px] px-4 flex items-center gap-3 border-t border-[#2f2f2f] bg-[#1f1f1f] shrink-0">
+          {selected ? (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-0.5">
+                  {roleLabel(selected.role)}
+                </div>
+                <p className="text-xs leading-5 text-zinc-300 truncate">
+                  {selected.content || '(empty message)'}
+                </p>
+              </div>
+              <button
+                onClick={() => onSelectBranch(selected.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg text-zinc-200 bg-[#2f2f2f] hover:bg-[#3a3a3a] transition-colors cursor-pointer shrink-0"
+              >
+                <CornerDownRight className="w-3.5 h-3.5" />
+                Jump to branch
+              </button>
+              <button
+                onClick={() => onForkToNewChat(selected.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
+              >
+                <GitFork className="w-3.5 h-3.5" />
+                Fork to new chat
+              </button>
+            </>
+          ) : (
+            <p className="text-[11px] text-zinc-500">
+              Hover a dot to read its message · scroll to zoom · drag to pan
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
