@@ -62,8 +62,6 @@ jobs:
             release/windows/*.exe
             release/windows/*.zip
             release/windows/*.7z
-            release/windows/*.blockmap
-            release/windows/latest.yml
 
       - name: Create GitHub Release (Custom notes)
         if: inputs.release_notes_mode == 'custom'
@@ -79,5 +77,3 @@ jobs:
             release/windows/*.exe
             release/windows/*.zip
             release/windows/*.7z
-            release/windows/*.blockmap
-            release/windows/latest.yml
