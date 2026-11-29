@@ -1,6 +1,6 @@
 {
   "name": "quite",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Quite - AI Chat Desktop Application",
   "main": "dist-electron/main.js",
   "type": "module",
@@ -75,10 +75,8 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.7.0",
-    "autoprefixer": "^10.7.0",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
-    "lucide-react": "^1.78.0",
     "postcss": "^8.5.33",
     "sharp": "^0.35.5",
     "tailwindcss": "^4.0.0",
@@ -88,11 +86,8 @@
     "vite-plugin-electron-renderer": "^1.0.0"
   },
   "dependencies": {
-    "@types/sql.js": "^1.16.0",
-    "clsx": "^2.1.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "sql.js": "^1.17.0",
-    "tailwind-merge": "^3.7.1"
+    "lucide-react": "^0.511.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   }
 }
