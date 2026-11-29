@@ -56,6 +56,7 @@ jobs:
           tag_name: ${{ inputs.tag }}
           name: Quite ${{ inputs.tag }}
           generate_release_notes: true
+          make_latest: true
           prerelease: ${{ inputs.prerelease }}
           files: |
             release/windows/*.exe
@@ -70,6 +71,7 @@ jobs:
           name: Quite ${{ inputs.tag }}
           body: ${{ inputs.custom_notes }}
           generate_release_notes: false
+          make_latest: true
           prerelease: ${{ inputs.prerelease }}
           files: |
             release/windows/*.exe
