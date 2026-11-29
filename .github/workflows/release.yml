@@ -60,6 +60,8 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           files: |
             release/windows/*.exe
+            release/windows/*.zip
+            release/windows/*.7z
             release/windows/*.blockmap
             release/windows/latest.yml
 
@@ -75,5 +77,7 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           files: |
             release/windows/*.exe
+            release/windows/*.zip
+            release/windows/*.7z
             release/windows/*.blockmap
             release/windows/latest.yml
