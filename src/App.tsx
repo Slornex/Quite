@@ -333,6 +333,16 @@ export default function App() {
     persistState(updated, settings);
   };
 
+  const handleRenameConversation = (id: string, newTitle: string) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    const updated = conversations.map((c) =>
+      c.id === id ? { ...c, title: trimmed, updatedAt: Date.now() } : c
+    );
+    setConversations(updated);
+    persistState(updated, settings);
+  };
+
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     persistState(conversations, newSettings);
@@ -752,6 +762,7 @@ export default function App() {
         }}
         onNewChat={handleNewChat}
         onDeleteConversation={handleDeleteConversation}
+        onRenameConversation={handleRenameConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isOpen={isSidebarOpen}
         onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}

@@ -275,12 +275,18 @@ export async function generateChatTitle({
   }
 
   const raw = String(json?.choices?.[0]?.message?.content ?? '');
-  const title = raw
+  let title = raw
     .replace(/^[\s"'`*#>-]+/, '')
     .replace(/[\s"'`*]+$/, '')
     .replace(/\s+/g, ' ')
     .replace(/[.:;!?]+$/, '')
     .trim();
+
+  // Enforce max 4 words if the model was overly verbose
+  const words = title.split(' ').filter(Boolean);
+  if (words.length > 4) {
+    title = words.slice(0, 4).join(' ');
+  }
 
   return title.slice(0, 60);
 }
