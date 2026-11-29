@@ -24,6 +24,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "${productName}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -57,7 +58,8 @@
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
       "include": "build/installer.nsh",
-      "displayLanguageSelector": false
+      "displayLanguageSelector": false,
+      "artifactName": "${productName}.${ext}"
     }
   },
   "keywords": [
