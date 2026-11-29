@@ -5,7 +5,7 @@
 - **Node.js** (v22 recommended)
 - **npm**
 
-## Getting Started
+## Local Setup
 
 1. Install dependencies:
    ```bash
@@ -21,20 +21,27 @@
 
 | Script | Description |
 | :--- | :--- |
-| `npm run dev` | Starts the Vite dev server and Electron app in development mode |
-| `npm run build` | Type-checks with `tsc` and builds the renderer & Electron bundles |
+| `npm run dev` | Starts Vite and Electron in development mode |
+| `npm run build` | Type-checks with `tsc` and builds the renderer & Electron bundles (`dist/`, `dist-electron/`) |
 | `npm run preview` | Previews the production Vite build |
-| `npm run pack:win` | Builds and packages an unpacked Windows directory (`release/windows`) |
-| `npm run dist:win` | Builds and packages the Windows NSIS installer (`release/windows`) |
+| `npm run pack:win` | Builds and packages an unpacked Windows directory in `release/windows/` |
+| `npm run dist:win` | Builds and packages the Windows NSIS installer and portable archives in `release/windows/` |
+
+## Icon Generation
+
+`scripts/generate-icons.js` converts `public/logo.svg` into `build/icon.png` (256x256) and a multi-resolution `build/icon.ico` (16px–256px) using `sharp` and a built-in Node.js `Buffer` ICO writer.
 
 ## Releases (GitHub Actions)
 
 Releases are triggered manually via `.github/workflows/release.yml` (`workflow_dispatch`):
 
 1. Open the **Actions** tab on GitHub and select **Build & Release**.
-2. Click **Run workflow** and provide:
+2. Click **Run workflow** and configure:
    - **tag**: Version tag (e.g. `v1.0.0`)
    - **release_notes_mode**: `auto` (GitHub auto-generated notes) or `custom`
-   - **custom_notes**: Optional release body when using `custom`
-   - **prerelease**: Whether to mark as a pre-release
-3. The workflow builds the Windows NSIS installer and publishes the release marked as **Latest** (`make_latest: true`).
+   - **custom_notes**: Custom markdown body when using `custom`
+   - **prerelease**: Mark as pre-release if applicable
+3. The workflow runs on `windows-latest`, builds `npm run dist:win -- --publish never`, and publishes the **Latest** GitHub Release with:
+   - Windows NSIS Installer (`.exe`)
+   - Portable `.zip` archive
+   - Portable `.7z` archive
