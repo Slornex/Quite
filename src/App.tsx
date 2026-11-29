@@ -65,6 +65,7 @@ export default function App() {
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
+  const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
 
   // Initial database load
   useEffect(() => {
@@ -188,6 +189,24 @@ export default function App() {
       ? settings.endpoints.find((e) => e.id === settings.activeEndpointId)?.models[0]?.id
       : undefined) ||
     '';
+
+  const handleSelectSystemRole = (roleId: string | null) => {
+    // null = "None" — clear system prompt for this conversation.
+    const prompt =
+      roleId === null
+        ? ''
+        : (settings.systemRoles?.find((r) => r.id === roleId)?.prompt ?? '');
+
+    setConversations((prev) => {
+      const next = prev.map((c) =>
+        c.id === activeId
+          ? { ...c, systemPrompt: prompt, updatedAt: Date.now() }
+          : c
+      );
+      persistState(next, settingsRef.current);
+      return next;
+    });
+  };
 
   const handleSelectModel = (model: string, endpointId: string) => {
     setPreferredModel(model);
@@ -763,6 +782,20 @@ export default function App() {
           modelMenuOpen={modelMenuOpen}
           onModelMenuOpenChange={setModelMenuOpen}
           onAddProvider={() => setIsSettingsOpen(true)}
+          systemRoles={settings.systemRoles ?? []}
+          activeSystemRoleId={
+            // Find which role's prompt matches the active conversation's systemPrompt.
+            // null means "None" (empty or unrecognised prompt).
+            (() => {
+              const prompt = activeConversation?.systemPrompt ?? '';
+              if (!prompt) return null;
+              const match = (settings.systemRoles ?? []).find((r) => r.prompt === prompt);
+              return match?.id ?? null;
+            })()
+          }
+          onSelectSystemRole={handleSelectSystemRole}
+          systemRoleMenuOpen={systemRoleMenuOpen}
+          onSystemRoleMenuOpenChange={setSystemRoleMenuOpen}
           diagramOpen={diagramOpen}
           onDiagramOpenChange={setDiagramOpen}
         />

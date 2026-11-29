@@ -14,9 +14,10 @@ import {
   GitFork,
   Network,
 } from 'lucide-react';
-import { ChatMessage, ModelGroup } from '../types';
+import { ChatMessage, ModelGroup, SystemRole } from '../types';
 import { MarkdownContent } from './MarkdownContent';
 import { ModelSelector } from './ModelSelector';
+import { SystemRoleSelector } from './SystemRoleSelector';
 import { BranchDiagram } from './BranchDiagram';
 
 interface ChatAreaProps {
@@ -44,6 +45,11 @@ interface ChatAreaProps {
   onModelMenuOpenChange?: (open: boolean) => void;
   /** Opens Settings → Providers when no provider/model is configured. */
   onAddProvider?: () => void;
+  systemRoles?: SystemRole[];
+  activeSystemRoleId?: string | null;
+  onSelectSystemRole?: (roleId: string | null) => void;
+  systemRoleMenuOpen?: boolean;
+  onSystemRoleMenuOpenChange?: (open: boolean) => void;
   diagramOpen: boolean;
   onDiagramOpenChange: (open: boolean) => void;
 }
@@ -137,6 +143,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   modelMenuOpen = false,
   onModelMenuOpenChange,
   onAddProvider,
+  systemRoles = [],
+  activeSystemRoleId = null,
+  onSelectSystemRole,
+  systemRoleMenuOpen = false,
+  onSystemRoleMenuOpenChange,
   diagramOpen,
   onDiagramOpenChange,
 }) => {
@@ -528,7 +539,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               className="w-full bg-transparent text-zinc-100 placeholder-zinc-400 text-sm py-3.5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
             />
 
-            <div className="flex items-center justify-start px-2 pb-2">
+            <div className="flex items-center gap-1 px-2 pb-2 mr-12">
               <ModelSelector
                 groups={groups || []}
                 value={model || ''}
@@ -537,6 +548,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 open={modelMenuOpen}
                 onOpenChange={onModelMenuOpenChange || (() => {})}
                 onAddProvider={onAddProvider}
+              />
+              <SystemRoleSelector
+                roles={systemRoles}
+                value={activeSystemRoleId}
+                onSelect={onSelectSystemRole || (() => {})}
+                disabled={isLoading}
+                open={systemRoleMenuOpen}
+                onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
               />
             </div>
 
