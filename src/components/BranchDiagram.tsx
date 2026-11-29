@@ -18,7 +18,7 @@ interface BranchDiagramProps {
   activePathIds: Set<string>;
   conversationTitle?: string;
   onSelectBranch: (messageId: string) => void;
-  onForkToNewChat: (messageId: string) => void;
+  onForkToNewChat: (messageId: string, customName?: string) => void;
 }
 
 interface View {
@@ -53,6 +53,9 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   } | null>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  const [forkName, setForkName] = useState('');
+  const forkInputRef = useRef<HTMLInputElement | null>(null);
 
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(
     null
@@ -165,6 +168,31 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     setSelectedId(lastActive ? lastActive.id : messages.length ? messages[messages.length - 1].id : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
+
+  // Focus the fork name input whenever the dialog opens.
+  useEffect(() => {
+    if (forkDialog) {
+      requestAnimationFrame(() => forkInputRef.current?.focus());
+    }
+  }, [forkDialog]);
+
+  const openForkDialog = (messageId: string) => {
+    const msg = messages.find((m) => m.id === messageId);
+    const snippet =
+      (msg?.role === 'user' ? msg.content : undefined) ||
+      conversationTitle ||
+      'Forked chat';
+    const defaultName = snippet.replace(/\s+/g, ' ').trim().slice(0, 40) + ' (fork)';
+    setForkName('');
+    setForkDialog({ messageId, defaultName });
+  };
+
+  const confirmFork = () => {
+    if (!forkDialog) return;
+    const name = forkName.trim() || forkDialog.defaultName;
+    onForkToNewChat(forkDialog.messageId, name);
+    setForkDialog(null);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -366,11 +394,13 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const active =
                     activePathIds.has(edge.parentId) &&
                     activePathIds.has(edge.childId);
-                  const midY = (edge.y1 + edge.y2) / 2;
+                  const dy = edge.y2 - edge.y1;
+                  const cp1y = edge.y1 + dy * 0.35;
+                  const cp2y = edge.y2 - dy * 0.35;
                   return (
                     <path
                       key={edge.id}
-                      d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${midY}, ${edge.x2} ${midY}, ${edge.x2} ${edge.y2 - 9}`}
+                      d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`}
                       fill="none"
                       stroke={active ? '#10b981' : '#3f3f46'}
                       strokeWidth={active ? 2 : 1.5}
@@ -502,7 +532,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 Jump to branch
               </button>
               <button
-                onClick={() => onForkToNewChat(selected.id)}
+                onClick={() => openForkDialog(selected.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
               >
                 <GitFork className="w-3.5 h-3.5" />
@@ -516,6 +546,57 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           )}
         </div>
       </div>
+
+      {/* Fork confirmation dialog */}
+      {forkDialog && (
+        <div
+          className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 backdrop-blur-[2px] rounded-2xl"
+          onPointerDown={(e) => { if (e.target === e.currentTarget) setForkDialog(null); }}
+        >
+          <div className="w-[340px] rounded-2xl border border-[#3a3a3a] bg-[#1f1f1f] shadow-2xl p-5 flex flex-col gap-4">
+            <div className="flex items-center gap-2.5">
+              <GitFork className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="text-sm font-semibold text-zinc-100">Fork to new chat</span>
+            </div>
+
+            <p className="text-[11px] text-zinc-400 leading-relaxed -mt-1">
+              A new conversation will be created from this point in the branch. Give it a name or press <kbd className="px-1 py-0.5 rounded bg-[#2f2f2f] text-zinc-300 font-mono text-[10px]">Enter</kbd> to use the default.
+            </p>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] uppercase tracking-wide text-zinc-500">Chat name</label>
+              <input
+                ref={forkInputRef}
+                type="text"
+                value={forkName}
+                onChange={(e) => setForkName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); confirmFork(); }
+                  if (e.key === 'Escape') setForkDialog(null);
+                }}
+                placeholder={forkDialog.defaultName}
+                className="w-full bg-[#2a2a2a] border border-[#3a3a3a] rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/60 transition-colors"
+              />
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setForkDialog(null)}
+                className="px-3 py-1.5 text-[11px] rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmFork}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition-colors cursor-pointer font-medium"
+              >
+                <GitFork className="w-3.5 h-3.5" />
+                {forkName.trim() ? 'Fork' : `Fork as "${forkDialog.defaultName.slice(0, 28)}…"`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

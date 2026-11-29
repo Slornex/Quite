@@ -109,26 +109,36 @@ export default function App() {
   };
 
   /** Copies the path up to `messageId` into a brand new conversation. */
-  const handleForkToNewChat = (messageId: string) => {
+  const handleForkToNewChat = (messageId: string, customName?: string) => {
     const conv = activeConversation;
     if (!conv) return;
     const path = getActivePath(conv.messages, messageId);
     if (path.length === 0) return;
 
-    const firstUser = path.find((m) => m.role === 'user');
-    const baseTitle =
-      (firstUser?.content || conv.title || 'Forked chat')
+    let title: string;
+    if (customName && customName.trim()) {
+      // User supplied a name — still deduplicate if it collides.
+      const taken = new Set(conversations.map((c) => c.title));
+      title = customName.trim();
+      let n = 2;
+      while (taken.has(title)) {
+        title = `${customName.trim()} (${n})`;
+        n += 1;
+      }
+    } else {
+      // Fall back: use the conversation's own title as the base.
+      const baseTitle = (conv.title || 'Forked chat')
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 40) || 'Forked chat';
+        .slice(0, 50) || 'Forked chat';
 
-    // Mark forks so they are easy to spot in the sidebar.
-    const taken = new Set(conversations.map((c) => c.title));
-    let title = `${baseTitle} (fork)`;
-    let n = 2;
-    while (taken.has(title)) {
-      title = `${baseTitle} (fork ${n})`;
-      n += 1;
+      const taken = new Set(conversations.map((c) => c.title));
+      title = `${baseTitle} (fork)`;
+      let n = 2;
+      while (taken.has(title)) {
+        title = `${baseTitle} (fork ${n})`;
+        n += 1;
+      }
     }
 
     const forked: Conversation = {
@@ -463,7 +473,7 @@ export default function App() {
 
       // Save to persistence once completed
       setConversations((latestConvs) => {
-        persistState(latestConvs, settings);
+        persistState(latestConvs, settingsRef.current);
         return latestConvs;
       });
 
@@ -574,7 +584,7 @@ export default function App() {
       flusher.flush();
 
       setConversations((prev) => {
-        persistState(prev, settings);
+        persistState(prev, settingsRef.current);
         return prev;
       });
     } catch (err: any) {
@@ -691,7 +701,7 @@ export default function App() {
       flusher.flush();
 
       setConversations((prev) => {
-        persistState(prev, settings);
+        persistState(prev, settingsRef.current);
         return prev;
       });
     } catch (err: any) {

@@ -257,7 +257,7 @@ export async function generateChatTitle({
         {
           role: 'system',
           content:
-            'You name chat conversations. Given the user\'s first message, reply with a concise title of 3 to 6 words. Use plain text only: no quotes, no markdown, no trailing punctuation, and no explanation.',
+            'You name chat conversations. Given the user\'s first message, reply with a short title of 2 to 4 words. Use plain text only: no quotes, no markdown, no trailing punctuation, and no explanation.',
         },
         { role: 'user', content: userMessage.slice(0, 2000) },
       ],

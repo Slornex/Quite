@@ -217,8 +217,8 @@ export interface TreeLayout {
   height: number;
 }
 
-export const LEVEL_SPACING = 88;
-export const LEAF_SPACING = 56;
+export const LEVEL_SPACING = 120;
+export const LEAF_SPACING = 80;
 
 /**
  * Tidy vertical tree layout: each level is a row, siblings share a row and
