@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
 import { Conversation, AppSettings } from '../types';
 import {
   SquarePen,
@@ -12,6 +12,11 @@ import {
   Pencil,
   AlertTriangle,
 } from 'lucide-react';
+
+const MIN_SIDEBAR_WIDTH = 200;
+const MAX_SIDEBAR_WIDTH = 480;
+const DEFAULT_SIDEBAR_WIDTH = 256;
+const SIDEBAR_WIDTH_STORAGE_KEY = 'quite_sidebar_width';
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -40,6 +45,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   
+  // Resizable width state
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= MIN_SIDEBAR_WIDTH && parsed <= MAX_SIDEBAR_WIDTH) {
+          return parsed;
+        }
+      }
+    } catch {
+      // localStorage may fail in restricted contexts
+    }
+    return DEFAULT_SIDEBAR_WIDTH;
+  });
+
+  const [isResizing, setIsResizing] = useState(false);
+  const isResizingRef = useRef(false);
+
+  const startResizing = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    setIsResizing(true);
+  }, []);
+
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      const newWidth = Math.min(Math.max(e.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = () => {
+      if (isResizingRef.current) {
+        isResizingRef.current = false;
+        setIsResizing(false);
+        try {
+          localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, sidebarWidth.toString());
+        } catch {
+          // Ignore storage quota or access issues
+        }
+      }
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [sidebarWidth]);
+
   // Menu state: convId and coordinates (either button-anchored or mouse click for right-click)
   const [menuState, setMenuState] = useState<{
     convId: string;
@@ -135,14 +192,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       <aside
-        className={`h-[calc(100vh-1rem)] my-2 bg-[#171717] overflow-hidden select-none text-zinc-200 transition-all duration-300 ease-in-out ${
+        style={{ width: isOpen ? `${sidebarWidth}px` : '0px' }}
+        className={`relative h-[calc(100vh-1rem)] my-2 bg-[#171717] overflow-visible select-none text-zinc-200 transition-[width,opacity] ease-in-out ${
+          isResizing ? 'duration-0 select-none' : 'duration-300'
+        } ${
           isOpen
-            ? 'w-64 opacity-100 border-y border-r border-[#262626] rounded-r-2xl'
-            : 'w-0 opacity-0 border border-transparent pointer-events-none'
+            ? 'opacity-100 border-y border-r border-[#262626] rounded-r-2xl'
+            : 'opacity-0 border border-transparent pointer-events-none'
         }`}
       >
         <div
-          className={`w-64 h-full flex flex-col justify-between transition-opacity duration-200 ${
+          style={{ width: `${sidebarWidth}px` }}
+          className={`h-full flex flex-col justify-between overflow-hidden transition-opacity duration-200 ${
             isOpen ? 'opacity-100' : 'opacity-0'
           }`}
         >
@@ -157,14 +218,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   onClick={onNewChat}
                   title="New chat"
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag"
+                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
                 >
                   <SquarePen className="w-4 h-4" />
                 </button>
                 <button
                   onClick={onToggleOpen}
                   title="Collapse sidebar"
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag"
+                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
                 >
                   <PanelLeftClose className="w-4 h-4" />
                 </button>
@@ -250,7 +311,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           className="w-full bg-[#181818] border border-zinc-600 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none focus:border-white"
                         />
                       ) : (
-                        <span className="truncate max-w-[145px]">{conv.title || 'Untitled Chat'}</span>
+                        <span className="truncate flex-1 min-w-0">{conv.title || 'Untitled Chat'}</span>
                       )}
                     </div>
 
@@ -266,7 +327,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           });
                         }}
                         title="Chat options"
-                        className={`p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#2c2c2c] transition-all duration-200 ease-in-out ${
+                        className={`p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#2c2c2c] transition-all duration-200 ease-in-out shrink-0 cursor-pointer ${
                           isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                         }`}
                       >
@@ -283,13 +344,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="p-3 border-t border-[#242424]">
             <button
               onClick={onOpenSettings}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-zinc-300 hover:text-white hover:bg-[#222222] transition-colors"
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-zinc-300 hover:text-white hover:bg-[#222222] transition-colors cursor-pointer"
             >
               <SettingsIcon className="w-4 h-4 text-zinc-400" />
               <span className="font-medium">Settings</span>
             </button>
           </div>
         </div>
+
+        {/* Resizer Handle */}
+        {isOpen && (
+          <div
+            onMouseDown={startResizing}
+            title="Drag to resize sidebar"
+            className="absolute top-0 right-0 -mr-1.5 w-3 h-full cursor-col-resize z-30 group flex items-center justify-center select-none"
+          >
+            <div
+              className={`w-1 h-8 rounded-full transition-colors ${
+                isResizing
+                  ? 'bg-zinc-400'
+                  : 'bg-transparent group-hover:bg-zinc-600'
+              }`}
+            />
+          </div>
+        )}
       </aside>
 
       {/* Dropdown Menu (Context Menu & 3-Dot Menu) */}
@@ -307,14 +385,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <>
                 <button
                   onClick={() => handleStartRename(target)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-[#2a2a2a] hover:text-white transition-colors"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-[#2a2a2a] hover:text-white transition-colors cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 text-zinc-400" />
                   <span>Rename</span>
                 </button>
                 <button
                   onClick={() => handlePromptDelete(target)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-red-400" />
                   <span>Delete</span>
@@ -346,14 +424,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => setDeleteWarningConv(null)}
-                className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#333333] transition-colors"
+                className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#333333] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="px-3 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-500 transition-colors font-medium shadow"
+                className="px-3 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-500 transition-colors font-medium shadow cursor-pointer"
               >
                 Delete
               </button>
