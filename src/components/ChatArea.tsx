@@ -549,14 +549,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onOpenChange={onModelMenuOpenChange || (() => {})}
                 onAddProvider={onAddProvider}
               />
-              <SystemRoleSelector
-                roles={systemRoles}
-                value={activeSystemRoleId}
-                onSelect={onSelectSystemRole || (() => {})}
-                disabled={isLoading}
-                open={systemRoleMenuOpen}
-                onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
-              />
+              {messages.length === 0 && (
+                <SystemRoleSelector
+                  roles={systemRoles}
+                  value={activeSystemRoleId}
+                  onSelect={onSelectSystemRole || (() => {})}
+                  disabled={isLoading}
+                  open={systemRoleMenuOpen}
+                  onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
+                />
+              )}
             </div>
 
             <div className="absolute right-2.5 bottom-2.5">

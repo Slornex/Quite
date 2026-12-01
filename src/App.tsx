@@ -63,6 +63,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }>>([]);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
+  const [preferredSystemRoleId, setPreferredSystemRoleId] = useState<string | null | undefined>(undefined);
   const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
@@ -191,11 +192,14 @@ export default function App() {
     '';
 
   const handleSelectSystemRole = (roleId: string | null) => {
+    setPreferredSystemRoleId(roleId);
     // null = "None" — clear system prompt for this conversation.
     const prompt =
       roleId === null
         ? ''
         : (settings.systemRoles?.find((r) => r.id === roleId)?.prompt ?? '');
+
+    if (!activeId) return;
 
     setConversations((prev) => {
       const next = prev.map((c) =>
@@ -407,6 +411,12 @@ export default function App() {
 
     // If no conversation is active, create one
     if (!targetConv) {
+      const initialSystemPrompt =
+        preferredSystemRoleId === null
+          ? ''
+          : preferredSystemRoleId !== undefined
+            ? (settings.systemRoles?.find((r) => r.id === preferredSystemRoleId)?.prompt ?? '')
+            : defaultSystemPrompt;
       const newConv: Conversation = {
         id: 'chat-' + Date.now(),
         title: input.trim().slice(0, 30) || 'New chat',
@@ -414,6 +424,7 @@ export default function App() {
         updatedAt: Date.now(),
         endpointId: settings.activeEndpointId,
         model: preferredModel || activeEndpoint?.models[0]?.id,
+        systemPrompt: initialSystemPrompt,
         messages: [],
       };
       currentConvs = [newConv, ...conversations];
@@ -490,7 +501,7 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: targetConv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: targetConv.systemPrompt || defaultSystemPrompt,
+        systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
         messages: updatedMessages,
         onDelta: (delta) => {
           accumulatedContent += delta;
@@ -602,7 +613,7 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
         messages: contextMessages,
         onDelta: (delta) => {
           acc += delta;
@@ -719,7 +730,7 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
         messages: [...contextBefore, newUser],
         onDelta: (delta) => {
           acc += delta;
@@ -795,10 +806,16 @@ export default function App() {
           onAddProvider={() => setIsSettingsOpen(true)}
           systemRoles={settings.systemRoles ?? []}
           activeSystemRoleId={
-            // Find which role's prompt matches the active conversation's systemPrompt.
-            // null means "None" (empty or unrecognised prompt).
             (() => {
-              const prompt = activeConversation?.systemPrompt ?? '';
+              if (!activeConversation) {
+                return preferredSystemRoleId !== undefined
+                  ? preferredSystemRoleId
+                  : (settings.defaultSystemRoleId ?? null);
+              }
+              if (activeConversation.systemPrompt === undefined) {
+                return settings.defaultSystemRoleId ?? null;
+              }
+              const prompt = activeConversation.systemPrompt;
               if (!prompt) return null;
               const match = (settings.systemRoles ?? []).find((r) => r.prompt === prompt);
               return match?.id ?? null;
