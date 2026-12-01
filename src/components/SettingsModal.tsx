@@ -1,8 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppSettings, EndpointConfig, ModelConfig, ShortcutConfig, SystemRole } from '../types';
-import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX } from 'lucide-react';
+import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX, Info, RefreshCw, ExternalLink, AlertTriangle } from 'lucide-react';
 import { defaultShortcuts, comboFromEvent, displayCombo } from '../services/shortcuts';
 import { normalizeBaseUrl } from '../services/ai';
+import { defaultSettings, saveDatabase } from '../services/storage';
+import { MarkdownContent } from './MarkdownContent';
+
+const APP_VERSION = '1.1.0';
+const SLORNEX_DP_CACHE_KEY = 'quite_slornex_dp_cache';
+const SLORNEX_DP_URL = 'https://github.com/slornex.png';
+
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: string }[] = [
   { key: 'focusInput', label: 'Focus message box', desc: 'Jump into the message input (press again to leave).' },
@@ -232,7 +248,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onSave,
 }) => {
-  const [currentTab, setCurrentTab] = useState<'endpoints' | 'system' | 'shortcuts'>('endpoints');
+  const [currentTab, setCurrentTab] = useState<'endpoints' | 'system' | 'shortcuts' | 'about'>('endpoints');
   const [formData, setFormData] = useState<AppSettings>({
     ...settings,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
@@ -258,6 +274,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [providerDiscardConfirm, setProviderDiscardConfirm] = useState(false);
   const [systemRoleDiscardConfirm, setSystemRoleDiscardConfirm] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle');
+  const [updateInfo, setUpdateInfo] = useState<{
+    version: string;
+    notes: string;
+    downloadUrl: string;
+  } | null>(null);
+  const [clearDataModalOpen, setClearDataModalOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState('');
+  const [slornexDp, setSlornexDp] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SLORNEX_DP_CACHE_KEY) || SLORNEX_DP_URL;
+    } catch {
+      return SLORNEX_DP_URL;
+    }
+  });
+
+  useEffect(() => {
+    if (!isOpen || currentTab !== 'about') return;
+    try {
+      if (localStorage.getItem(SLORNEX_DP_CACHE_KEY)) return;
+    } catch {
+      // ignore
+    }
+    fetch(SLORNEX_DP_URL)
+      .then((res) => (res.ok ? res.blob() : null))
+      .then((blob) => {
+        if (!blob) return;
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+          if (dataUrl) {
+            setSlornexDp(dataUrl);
+            try {
+              localStorage.setItem(SLORNEX_DP_CACHE_KEY, dataUrl);
+            } catch {
+              // ignore quota errors
+            }
+          }
+        };
+        reader.readAsDataURL(blob);
+      })
+      .catch(() => {
+        // keep fallback URL
+      });
+  }, [isOpen, currentTab]);
 
   const activeSystemRole =
     formData.systemRoles.find((r) => r.id === activeSystemRoleId) ?? null;
@@ -722,6 +783,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Keyboard className="w-4 h-4" />
               Shortcuts
             </button>
+            <button
+              onClick={() => setCurrentTab('about')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left mt-auto ${
+                currentTab === 'about'
+                  ? 'bg-[#282828] text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+              }`}
+            >
+              <Info className="w-4 h-4" />
+              About
+            </button>
           </div>
 
           {/* Right Tab Content */}
@@ -920,6 +992,168 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Shortcuts are saved with your settings. The focus-message shortcut toggles the
                     message box in and out; the model-selector shortcut opens the picker.
                   </p>
+                </div>
+              </div>
+            )}
+
+            {currentTab === 'about' && (
+              <div className="space-y-5">
+                {/* App Info Card */}
+                <div className="bg-[#181818] border border-zinc-800 rounded-2xl p-5 flex items-start justify-between gap-4">
+                  <div className="flex items-start gap-4">
+                    <img
+                      src="./logo.svg"
+                      alt="Quite"
+                      className="w-12 h-12 rounded-xl border border-zinc-700/60 bg-[#222] p-1.5 shrink-0"
+                    />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-base font-semibold text-white">Quite</h3>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
+                          v1.1.0
+                        </span>
+                      </div>
+                      <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+                        A quiet, local-first AI chat desktop application with branching conversations, custom system roles, and multi-provider support.
+                      </p>
+                      <div className="flex items-center gap-2.5 mt-3">
+                        <a
+                          href="https://github.com/slornex/Quite"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-[#2e2e2e] border border-zinc-700/60 text-xs text-zinc-200 transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          GitHub Repository
+                        </a>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (updateStatus === 'checking') return;
+                            setUpdateStatus('checking');
+                            try {
+                              const res = await fetch(
+                                'https://api.github.com/repos/slornex/Quite/releases/latest',
+                                { headers: { Accept: 'application/vnd.github+json' } }
+                              );
+                              if (!res.ok) throw new Error('Failed to check updates');
+                              const release = await res.json();
+                              const latestTag = String(release?.tag_name || '').trim();
+                              if (!latestTag || compareSemver(latestTag, APP_VERSION) <= 0) {
+                                setUpdateInfo(null);
+                                setUpdateStatus('latest');
+                                return;
+                              }
+                              const exeAsset = Array.isArray(release.assets)
+                                ? release.assets.find((a: any) =>
+                                    String(a?.name || '').toLowerCase().endsWith('.exe')
+                                  )
+                                : null;
+                              setUpdateInfo({
+                                version: latestTag,
+                                notes: String(release?.body || 'No release notes provided.'),
+                                downloadUrl:
+                                  exeAsset?.browser_download_url ||
+                                  release?.html_url ||
+                                  'https://github.com/slornex/Quite/releases/latest',
+                              });
+                              setUpdateStatus('available');
+                            } catch {
+                              setUpdateStatus('error');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-[#2e2e2e] border border-zinc-700/60 text-xs text-zinc-200 transition-colors cursor-pointer"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+                          {updateStatus === 'checking'
+                            ? 'Checking…'
+                            : updateStatus === 'latest'
+                              ? `Up to date (v${APP_VERSION})`
+                              : updateStatus === 'available'
+                                ? `Update available (${updateInfo?.version})`
+                                : updateStatus === 'error'
+                                  ? 'Check failed — Retry'
+                                  : 'Check for updates'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Update Available & What's New Card */}
+                {updateStatus === 'available' && updateInfo && (
+                  <div className="bg-emerald-950/15 border border-emerald-800/40 rounded-2xl p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-emerald-300">
+                          New Update Available ({updateInfo.version})
+                        </h4>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          You are currently on v{APP_VERSION}.
+                        </p>
+                      </div>
+                      <a
+                        href={updateInfo.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition-colors shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Download Update
+                      </a>
+                    </div>
+                    <div className="border-t border-emerald-900/40 pt-3">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block mb-2">
+                        What&apos;s New
+                      </span>
+                      <div className="max-h-48 overflow-y-auto pr-1 text-xs text-zinc-300">
+                        <MarkdownContent content={updateInfo.notes} />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Developer Card */}
+                <div className="bg-[#181818] border border-zinc-800 rounded-2xl p-5 flex items-center gap-4">
+                  <img
+                    src={slornexDp}
+                    alt="Slornex"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                    className="w-12 h-12 rounded-full border border-zinc-700 object-cover shrink-0 bg-zinc-800"
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-sm font-semibold text-white">Slornex</h4>
+                      <span className="text-[10px] uppercase tracking-wider text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
+                        Developer
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                      Creator &amp; maintainer of Quite. Building fast, private, local-first AI tools.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Danger Zone: Clear App Data */}
+                <div className="bg-red-950/15 border border-red-900/40 rounded-2xl p-5 flex items-center justify-between gap-4">
+                  <div>
+                    <h4 className="text-sm font-semibold text-red-300">Clear App Data</h4>
+                    <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                      Permanently delete all conversations, providers, API keys, system roles, and shortcuts.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClearConfirmText('');
+                      setClearDataModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
+                  >
+                    Clear all data
+                  </button>
                 </div>
               </div>
             )}
@@ -1501,6 +1735,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Save
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Clear All App Data Confirmation Popup */}
+        {clearDataModalOpen && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setClearDataModalOpen(false)}
+          >
+            <div
+              className="bg-[#1e1e1e] border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5 mb-2 text-red-400">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <h3 className="text-sm font-semibold text-white">Clear All App Data?</h3>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed mb-4">
+                This will permanently erase all your chats, providers, API keys, system roles, and custom shortcuts. This action cannot be undone.
+              </p>
+              <label className="block text-xs text-zinc-300 mb-1.5">
+                Type <span className="font-mono font-semibold text-red-400">yes</span> to confirm:
+              </label>
+              <input
+                type="text"
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                placeholder="yes"
+                autoFocus
+                className="w-full bg-[#141414] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 mb-5 font-mono"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setClearDataModalOpen(false)}
+                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#333333] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={clearConfirmText.trim().toLowerCase() !== 'yes'}
+                  onClick={async () => {
+                    try {
+                      localStorage.clear();
+                      await saveDatabase({
+                        conversations: [],
+                        settings: defaultSettings,
+                      });
+                    } finally {
+                      window.location.reload();
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-500 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Confirm
                 </button>
               </div>
             </div>

@@ -7,7 +7,8 @@ import { getActivePath, getPathTo, getSiblings, deepestLeaf } from './services/b
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { SettingsModal } from './components/SettingsModal';
-import { CheckCircle, X } from 'lucide-react';
+import { MarkdownContent } from './components/MarkdownContent';
+import { CheckCircle, X, Sparkles } from 'lucide-react';
 
 /**
  * Coalesce streamed deltas into a single React update per animation frame.
@@ -67,6 +68,40 @@ export default function App() {
   const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
+  const [updatedModal, setUpdatedModal] = useState<{ version: string; notes: string } | null>(null);
+
+  // Show "App Updated" popup if version changed since last launch
+  useEffect(() => {
+    const CURRENT_VERSION = '1.1.0';
+    const KEY = 'quite_last_seen_version';
+    try {
+      const last = localStorage.getItem(KEY);
+      if (!last) {
+        localStorage.setItem(KEY, CURRENT_VERSION);
+        return;
+      }
+      if (last !== CURRENT_VERSION) {
+        setUpdatedModal({
+          version: CURRENT_VERSION,
+          notes: 'Quite has been updated with new features, improvements, and bug fixes.',
+        });
+        fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((rel) => {
+            if (rel?.body) {
+              setUpdatedModal((prev) =>
+                prev ? { ...prev, notes: String(rel.body) } : prev
+              );
+            }
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   // Initial database load
   useEffect(() => {
@@ -835,6 +870,47 @@ export default function App() {
         settings={settings}
         onSave={handleSaveSettings}
       />
+
+      {updatedModal && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => {
+            try {
+              localStorage.setItem('quite_last_seen_version', updatedModal.version);
+            } catch {}
+            setUpdatedModal(null);
+          }}
+        >
+          <div
+            className="bg-[#1e1e1e] border border-[#2f2f2f] w-[440px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 mb-2 text-emerald-400">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <h3 className="text-sm font-semibold text-white">
+                Quite Updated to v{updatedModal.version}
+              </h3>
+            </div>
+            <div className="max-h-56 overflow-y-auto pr-1 text-xs text-zinc-300 mb-5">
+              <MarkdownContent content={updatedModal.notes} />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem('quite_last_seen_version', updatedModal.version);
+                  } catch {}
+                  setUpdatedModal(null);
+                }}
+                className="px-4 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium cursor-pointer"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} onDismiss={dismissToast} />
