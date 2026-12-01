@@ -256,13 +256,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   /** Working copy of the provider being edited; committed only on "Save provider". */
   const [providerDraft, setProviderDraft] = useState<EndpointConfig | null>(null);
   const [discardConfirm, setDiscardConfirm] = useState(false);
+  const [providerDiscardConfirm, setProviderDiscardConfirm] = useState(false);
+  const [systemRoleDiscardConfirm, setSystemRoleDiscardConfirm] = useState(false);
 
   const activeSystemRole =
     formData.systemRoles.find((r) => r.id === activeSystemRoleId) ?? null;
+  const isBuiltInDefaultRole = activeSystemRole?.id === 'sys-1';
 
   // Closing an editor discards its working copy. A brand-new provider only
   // exists in the draft, so cancelling simply leaves the list untouched.
   const cancelProviderEditor = () => {
+    setProviderDiscardConfirm(false);
     setProviderDraft(null);
     setNewEndpointId(null);
     setActiveEndpointEditId(null);
@@ -270,7 +274,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setOpenProviderEditor(false);
   };
 
+  const isProviderDirty = (() => {
+    if (!providerDraft) return false;
+    if (newEndpointId) {
+      return Boolean(
+        providerDraft.name.trim() ||
+          providerDraft.baseUrl.trim() ||
+          providerDraft.apiKey.trim() ||
+          providerDraft.models.length > 0
+      );
+    }
+    const orig = formData.endpoints.find((e) => e.id === providerDraft.id);
+    if (!orig) return true;
+    return JSON.stringify(providerDraft) !== JSON.stringify(orig);
+  })();
+
+  const requestCloseProviderEditor = () => {
+    if (isProviderDirty) {
+      setProviderDiscardConfirm(true);
+    } else {
+      cancelProviderEditor();
+    }
+  };
+
   const cancelSystemRoleEditor = () => {
+    setSystemRoleDiscardConfirm(false);
     if (newSystemRoleId) {
       setFormData((fd) => ({
         ...fd,
@@ -284,6 +312,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
     setActiveSystemRoleId(null);
     setOpenSystemRoleEditor(false);
+  };
+
+  const isSystemRoleDirty = (() => {
+    if (!openSystemRoleEditor || !activeSystemRoleId) return false;
+    if (newSystemRoleId) {
+      return (
+        editSystemRoleName.trim() !== 'New Role' ||
+        editSystemRolePrompt.trim() !== 'You are a helpful assistant.'
+      );
+    }
+    if (!activeSystemRole) return false;
+    return (
+      editSystemRoleName.trim() !== activeSystemRole.name ||
+      editSystemRolePrompt.trim() !== activeSystemRole.prompt
+    );
+  })();
+
+  const requestCloseSystemRoleEditor = () => {
+    if (isSystemRoleDirty) {
+      setSystemRoleDiscardConfirm(true);
+    } else {
+      cancelSystemRoleEditor();
+    }
   };
 
   // Re-sync the form every time the modal opens so stale edits (or a half-open
@@ -313,6 +364,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setEditSystemRolePrompt('');
     setProviderDraft(null);
     setDiscardConfirm(false);
+    setProviderDiscardConfirm(false);
+    setSystemRoleDiscardConfirm(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -325,12 +378,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
   const dirty = normalize(formData) !== normalize(settings);
 
-  // Closing the modal without saving should warn instead of silently dropping
-  // work. Saving is always explicit through the footer button.
+  // Auto-save any staged changes when closing Settings.
   const requestClose = useCallback(() => {
-    if (dirty) setDiscardConfirm(true);
-    else onClose();
-  }, [dirty, onClose]);
+    if (dirty) onSave(formData);
+    onClose();
+  }, [dirty, formData, onSave, onClose]);
 
   // Esc steps back one level instead of dropping the whole modal.
   useEffect(() => {
@@ -349,12 +401,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         setDiscardConfirm(false);
         return;
       }
+      if (providerDiscardConfirm) {
+        setProviderDiscardConfirm(false);
+        return;
+      }
       if (openProviderEditor) {
-        cancelProviderEditor();
+        requestCloseProviderEditor();
+        return;
+      }
+      if (systemRoleDiscardConfirm) {
+        setSystemRoleDiscardConfirm(false);
         return;
       }
       if (openSystemRoleEditor) {
-        cancelSystemRoleEditor();
+        requestCloseSystemRoleEditor();
         return;
       }
       requestClose();
@@ -866,28 +926,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* Footer: changes stay staged until the user saves explicitly. */}
-        <div className="px-6 py-3 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
-          <span className="text-[11px] text-zinc-500 select-none">
-            {dirty ? 'Unsaved changes' : 'All changes saved'}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={requestClose}
-              className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors"
-            >
-              {dirty ? 'Cancel' : 'Close'}
-            </button>
-            <button
-              onClick={handleSaveAll}
-              disabled={!dirty}
-              className="px-4 py-2 text-xs font-medium rounded-lg transition-colors bg-white text-black hover:bg-zinc-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Save changes
-            </button>
-          </div>
-        </div>
-
         {discardConfirm && (
           <ConfirmDialog
             title="Discard unsaved changes?"
@@ -939,10 +977,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {openProviderEditor && providerDraft && (
           <div
             className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-            onClick={cancelProviderEditor}
+            onClick={requestCloseProviderEditor}
           >
             <div
-              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[600px] max-w-[85vw] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[820px] max-w-[92vw] max-h-[88vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="px-6 py-4 border-b border-[#2a2a2a] flex items-center justify-between">
@@ -952,21 +990,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {newEndpointId ? 'Add Provider' : 'Edit Provider'}
                   </h2>
                 </div>
-                <button
-                  onClick={cancelProviderEditor}
-                  className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center gap-3">
+                  {!newEndpointId && providerDraft && (
+                    <button
+                      onClick={() => {
+                        handleRemoveEndpoint(providerDraft.id);
+                        setNewEndpointId(null);
+                        setActiveEndpointEditId(null);
+                        setProviderDraft(null);
+                        setOpenProviderEditor(false);
+                      }}
+                      className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-red-950/30 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete provider
+                    </button>
+                  )}
+                  <button
+                    onClick={requestCloseProviderEditor}
+                    className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
-              <div className="px-6 py-6 overflow-y-auto flex-1">
-                <div className="space-y-6">
-                  {providerDraft ? (
-                    <>
-                      <div className="flex items-center gap-2 mb-1">
-                        <label className="text-[10px] text-zinc-500 font-medium uppercase">
-                          Template
+              <div className="px-6 py-5 overflow-y-auto flex-1">
+                {providerDraft ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                    {/* Left Column: Provider Details */}
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                          Provider Details
                         </label>
                         <select
                           value={templateId ?? ''}
@@ -975,9 +1031,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             if (id) handleApplyTemplate(id);
                             setTemplateId(id);
                           }}
-                          className="bg-[#242424] border border-zinc-700/60 rounded-lg px-2 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-zinc-500"
+                          className="bg-[#242424] border border-zinc-700/60 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-zinc-500 cursor-pointer"
                         >
-                          <option value="">Select template</option>
+                          <option value="">Use template…</option>
                           {PROVIDER_TEMPLATES.map((t) => (
                             <option key={t.id} value={t.id}>
                               {t.name}
@@ -987,25 +1043,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       <div className="space-y-4 bg-[#181818] p-4 rounded-xl border border-zinc-800">
-                        <div className="flex justify-between items-center mb-1">
-                          <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                            Provider Details
-                          </label>
-                          <button
-                            onClick={() => {
-                              handleRemoveEndpoint(providerDraft.id);
-                              setNewEndpointId(null);
-                              setActiveEndpointEditId(null);
-                              setProviderDraft(null);
-                              setOpenProviderEditor(false);
-                            }}
-                            className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Delete
-                          </button>
-                        </div>
-
                         <div>
                           <label className="block text-xs text-zinc-400 mb-1">
                             Provider Name
@@ -1037,13 +1074,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500"
                             />
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1">
-                            Any OpenAI-compatible API (OpenAI, Anthropic, OpenRouter, Groq, Ollama, vLLM, DeepSeek, etc.)
-                          </p>
-                          <p className="text-[11px] text-zinc-500 mt-1">
-                            Plain <span className="font-mono text-zinc-400">http://</span> is fine for local servers, e.g.{' '}
-                            <span className="font-mono text-zinc-400">http://localhost:11434/v1</span>. The scheme is added
-                            automatically if you omit it.
+                          <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
+                            Any OpenAI-compatible API. Plain <span className="font-mono text-zinc-400">http://</span> is fine for local servers (e.g. <span className="font-mono text-zinc-400">http://localhost:11434/v1</span>).
                           </p>
                         </div>
 
@@ -1063,44 +1095,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500 font-mono"
                             />
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1">
-                            Stored locally on this device and sent only to this provider.
-                          </p>
-                          <p className="text-[11px] text-zinc-500 mt-1">
-                            Leave empty or type{' '}
-                            <span className="font-mono text-zinc-400">none</span> for local endpoints that need no key
-                            (Ollama, LM Studio, llama.cpp).
+                          <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
+                            Stored locally. Leave empty or type <span className="font-mono text-zinc-400">none</span> for local endpoints.
                           </p>
                         </div>
                       </div>
+                    </div>
 
-                      <div>
-                        <label className="block text-xs text-zinc-400 mb-1">
-                          Models
+                    {/* Right Column: Models Management */}
+                    <div className="space-y-4 flex flex-col h-full">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                          Models ({providerDraft.models.length})
                         </label>
-                        <div className="flex items-center gap-2 mb-3">
+                        <span className="text-[11px] text-zinc-500">
+                          Press Enter to add
+                        </span>
+                      </div>
+
+                      <div className="bg-[#181818] p-4 rounded-xl border border-zinc-800 space-y-3">
+                        <div className="space-y-2">
                           <input
                             type="text"
                             value={newModelId}
                             onChange={(e) => setNewModelId(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddModel();
+                              }
+                            }}
                             placeholder="Model ID (e.g. gpt-4o)"
-                            className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-3 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500 font-mono"
+                            className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
                           />
-                          <input
-                            type="text"
-                            value={newModelNickname}
-                            onChange={(e) => setNewModelNickname(e.target.value)}
-                            placeholder="Nickname (optional)"
-                            className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-3 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500 font-mono"
-                          />
-                          <button
-                            onClick={handleAddModel}
-                            className="px-3 py-2 bg-[#2e2e2e] hover:bg-[#383838] text-xs text-white rounded-lg transition-colors"
-                          >
-                            Add
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={newModelNickname}
+                              onChange={(e) => setNewModelNickname(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddModel();
+                                }
+                              }}
+                              placeholder="Nickname (optional)"
+                              className="flex-1 bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
+                            />
+                            <button
+                              onClick={handleAddModel}
+                              disabled={!newModelId.trim()}
+                              className="px-4 py-2 bg-[#2e2e2e] hover:bg-[#3a3a3a] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-white rounded-lg transition-colors cursor-pointer shrink-0"
+                            >
+                              Add Model
+                            </button>
+                          </div>
                         </div>
-                        <div className="space-y-1">
+
+                        <div className="max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
                           {providerDraft.models.map((m, index) => {
                             const isEditing = editingModelId === m.id;
                             return (
@@ -1109,55 +1161,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#242424] border border-zinc-700/60"
                               >
                                 {isEditing ? (
-                                  <>
+                                  <div className="flex items-center gap-1.5 w-full">
                                     <input
                                       type="text"
                                       value={editModelId}
-                                      onChange={(e) => setEditModelId(e.target.value)}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditModelId(val);
+                                        if (val.trim()) {
+                                          setProviderDraft((d) =>
+                                            d
+                                              ? {
+                                                  ...d,
+                                                  models: d.models.map((mod, idx) =>
+                                                    idx === index
+                                                      ? { ...mod, id: val.trim() }
+                                                      : mod
+                                                  ),
+                                                }
+                                              : d
+                                          );
+                                          setEditingModelId(val.trim());
+                                        }
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setEditingModelId(null);
+                                        }
+                                      }}
                                       placeholder="Model ID"
-                                      className="w-[44%] bg-[#1a1a1a] border border-zinc-700/60 rounded px-3 pr-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-500 shrink-0"
+                                      autoFocus
+                                      className="flex-1 min-w-0 bg-[#1a1a1a] border border-zinc-600 rounded px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-400"
                                     />
                                     <input
                                       type="text"
                                       value={editModelNickname}
-                                      onChange={(e) => setEditModelNickname(e.target.value)}
-                                      placeholder="Nickname (optional)"
-                                      className="ml-2 w-[44%] bg-[#1a1a1a] border border-zinc-700/60 rounded pl-2 pr-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-500"
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditModelNickname(val);
+                                        setProviderDraft((d) =>
+                                          d
+                                            ? {
+                                                ...d,
+                                                models: d.models.map((mod, idx) =>
+                                                  idx === index
+                                                    ? { ...mod, nickname: val.trim() || undefined }
+                                                    : mod
+                                                ),
+                                              }
+                                            : d
+                                        );
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setEditingModelId(null);
+                                        }
+                                      }}
+                                      placeholder="Nickname"
+                                      className="w-28 bg-[#1a1a1a] border border-zinc-600 rounded px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-400"
                                     />
-                                    <div className="flex items-center gap-1 ml-2">
-                                      <button
-                                        onClick={handleSaveModelEdit}
-                                        className="p-1 text-[10px] text-emerald-400 hover:text-emerald-300 rounded hover:bg-emerald-900/20 transition-colors"
-                                      >
-                                        <Save className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        onClick={handleCancelModelEdit}
-                                        className="p-1 text-[10px] text-zinc-400 hover:text-zinc-200 rounded hover:bg-zinc-700/50 transition-colors"
-                                      >
-                                        <CircleX className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  </>
+                                    <button
+                                      onClick={() => setEditingModelId(null)}
+                                      title="Done"
+                                      className="p-1.5 text-emerald-400 hover:text-emerald-300 rounded hover:bg-emerald-900/20 transition-colors cursor-pointer"
+                                    >
+                                      <Save className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
                                 ) : (
                                   <>
-                                    <span className="text-xs font-mono text-zinc-300 truncate flex-1 pr-2">
-                                      {m.nickname ? `${m.nickname} — ${m.id}` : m.id}
-                                    </span>
-                                    <div className="flex items-center gap-1">
+                                    <div className="min-w-0 flex-1 pr-2">
+                                      {m.nickname ? (
+                                        <div className="flex flex-col">
+                                          <span className="text-xs font-medium text-zinc-100 truncate">
+                                            {m.nickname}
+                                          </span>
+                                          <span className="text-[11px] font-mono text-zinc-400 truncate">
+                                            {m.id}
+                                          </span>
+                                        </div>
+                                      ) : (
+                                        <span className="text-xs font-mono text-zinc-200 truncate block">
+                                          {m.id}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
                                       <button
                                         onClick={() => handleEditModel(m.id)}
-                                        className="p-1 text-[10px] text-zinc-400 hover:text-zinc-200 rounded hover:bg-zinc-700/50 transition-colors"
+                                        className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-700/50 transition-colors cursor-pointer"
                                         title="Edit model"
                                       >
-                                        <Pencil className="w-3 h-3" />
+                                        <Pencil className="w-3.5 h-3.5" />
                                       </button>
                                       <button
                                         onClick={() => handleRemoveModel(m.id)}
-                                        className="p-1 text-[10px] text-red-400 hover:text-red-300 rounded hover:bg-red-950/20 transition-colors"
+                                        className="p-1.5 text-red-400 hover:text-red-300 rounded hover:bg-red-950/30 transition-colors cursor-pointer"
                                         title="Remove model"
                                       >
-                                        <Trash2 className="w-3 h-3" />
+                                        <Trash2 className="w-3.5 h-3.5" />
                                       </button>
                                     </div>
                                   </>
@@ -1166,15 +1270,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             );
                           })}
                           {providerDraft.models.length === 0 && (
-                            <p className="px-3 py-3 text-center text-xs text-zinc-500">
-                              No models added yet.
+                            <p className="px-3 py-6 text-center text-xs text-zinc-500">
+                              No models added yet. Add a model ID above.
                             </p>
                           )}
                         </div>
                       </div>
-                    </>
-                  ) : null}
-                </div>
+                    </div>
+                  </div>
+                ) : null}
               </div>
 
               <div className="px-6 py-4 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
@@ -1183,8 +1287,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 <div className="flex items-center gap-3">
                   <button
-                    onClick={cancelProviderEditor}
-                    className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors"
+                    onClick={requestCloseProviderEditor}
+                    className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1201,11 +1305,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         )}
 
+        {/* Provider Unsaved Changes Popup */}
+        {providerDiscardConfirm && (
+          <div
+            className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setProviderDiscardConfirm(false)}
+          >
+            <div
+              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-white mb-2">Unsaved changes</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed mb-5">
+                You have unsaved changes to this provider. Do you want to save them before closing?
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={cancelProviderEditor}
+                  className="px-3 py-1.5 text-xs rounded-lg text-red-400 hover:text-red-300 hover:bg-red-950/30 transition-colors cursor-pointer"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProviderDiscardConfirm(false)}
+                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProviderDiscardConfirm(false);
+                    handleSaveProvider();
+                  }}
+                  disabled={!canSaveProvider}
+                  className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* System Role Editor Popup */}
         {openSystemRoleEditor && activeSystemRoleId && (
           <div
             className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-            onClick={cancelSystemRoleEditor}
+            onClick={requestCloseSystemRoleEditor}
           >
             <div
               className="bg-[#1e1e1e] border border-[#2f2f2f] w-[560px] max-w-[85vw] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
@@ -1215,12 +1364,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-center gap-3">
                   <Cpu className="w-5 h-5 text-gray-400" />
                   <h2 className="text-base font-medium text-white tracking-wide">
-                    Edit System Role
+                    {isBuiltInDefaultRole ? 'Default System Role' : 'Edit System Role'}
                   </h2>
                 </div>
                 <button
-                  onClick={cancelSystemRoleEditor}
-                  className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors"
+                  onClick={requestCloseSystemRoleEditor}
+                  className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -1235,9 +1384,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <input
                       type="text"
                       value={editSystemRoleName}
-                      onChange={(e) => setEditSystemRoleName(e.target.value)}
+                      onChange={(e) => {
+                        if (!isBuiltInDefaultRole) setEditSystemRoleName(e.target.value);
+                      }}
+                      readOnly={isBuiltInDefaultRole}
                       placeholder="e.g. Coding Assistant"
-                      className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500"
+                      className={`w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-sm text-white focus:outline-none ${
+                        isBuiltInDefaultRole ? 'opacity-75 cursor-default' : 'focus:border-zinc-500'
+                      }`}
                     />
                   </div>
                   <div>
@@ -1245,53 +1399,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       System Prompt
                     </label>
                     <textarea
-                      rows={6}
+                      rows={10}
                       value={editSystemRolePrompt}
-                      onChange={(e) => setEditSystemRolePrompt(e.target.value)}
+                      onChange={(e) => {
+                        if (!isBuiltInDefaultRole) setEditSystemRolePrompt(e.target.value);
+                      }}
+                      readOnly={isBuiltInDefaultRole}
                       placeholder="You are a helpful assistant..."
-                      className="w-full bg-[#181818] border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 focus:outline-none focus:border-zinc-600 resize-none leading-relaxed font-sans"
+                      className={`w-full bg-[#181818] border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 focus:outline-none resize-none leading-relaxed font-sans ${
+                        isBuiltInDefaultRole ? 'opacity-85 cursor-default' : 'focus:border-zinc-600'
+                      }`}
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="px-6 py-4 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
-                <button
-                  onClick={() => {
-                    handleDeleteSystemRole();
-                    setNewSystemRoleId(null);
-                    setOpenSystemRoleEditor(false);
-                  }}
-                  disabled={formData.systemRoles.length <= 1}
-                  title={
-                    formData.systemRoles.length <= 1
-                      ? 'Keep at least one role'
-                      : 'Delete this role'
-                  }
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete role
-                </button>
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={cancelSystemRoleEditor}
-                    className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors"
-                  >
-                    Cancel
-                  </button>
+              {!isBuiltInDefaultRole && (
+                <div className="px-6 py-4 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
                   <button
                     onClick={() => {
-                      handleSaveSystemRole();
+                      handleDeleteSystemRole();
                       setNewSystemRoleId(null);
-                      setActiveSystemRoleId(null);
                       setOpenSystemRoleEditor(false);
                     }}
-                    className="px-4 py-2 text-xs font-medium bg-white text-black hover:bg-zinc-200 rounded-lg transition-colors"
+                    disabled={formData.systemRoles.length <= 1}
+                    title={
+                      formData.systemRoles.length <= 1
+                        ? 'Keep at least one role'
+                        : 'Delete this role'
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    Save role
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete role
                   </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      onClick={requestCloseSystemRoleEditor}
+                      className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => {
+                        handleSaveSystemRole();
+                        setNewSystemRoleId(null);
+                        setActiveSystemRoleId(null);
+                        setOpenSystemRoleEditor(false);
+                      }}
+                      disabled={!editSystemRoleName.trim()}
+                      className="px-4 py-2 text-xs font-medium bg-white text-black hover:bg-zinc-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Save role
+                    </button>
+                  </div>
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* System Role Unsaved Changes Popup */}
+        {systemRoleDiscardConfirm && (
+          <div
+            className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setSystemRoleDiscardConfirm(false)}
+          >
+            <div
+              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-sm font-semibold text-white mb-2">Unsaved changes</h3>
+              <p className="text-xs text-zinc-400 leading-relaxed mb-5">
+                You have unsaved changes to this system role. Do you want to save them before closing?
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={cancelSystemRoleEditor}
+                  className="px-3 py-1.5 text-xs rounded-lg text-red-400 hover:text-red-300 hover:bg-red-950/30 transition-colors cursor-pointer"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSystemRoleDiscardConfirm(false)}
+                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSystemRoleDiscardConfirm(false);
+                    handleSaveSystemRole();
+                    setNewSystemRoleId(null);
+                    setActiveSystemRoleId(null);
+                    setOpenSystemRoleEditor(false);
+                  }}
+                  disabled={!editSystemRoleName.trim()}
+                  className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  Save
+                </button>
               </div>
             </div>
           </div>
