@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 
@@ -276,4 +276,15 @@ ipcMain.on('ai:start', async (event, payload: AiProxyPayload) => {
 ipcMain.on('ai:abort', (_event, id: string) => {
   activeAiRequests.get(id)?.abort();
   activeAiRequests.delete(id);
+});
+
+ipcMain.handle('app:open-external', async (_event, url: string) => {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      await shell.openExternal(url);
+    }
+  } catch (err) {
+    console.error('Failed to open external URL:', err);
+  }
 });
