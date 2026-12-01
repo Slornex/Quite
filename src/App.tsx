@@ -58,6 +58,22 @@ export default function App() {
     settings.systemRoles?.[0]?.prompt ||
     '';
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // Open all external http/https links in the user's default browser
+  useEffect(() => {
+    const handleLinkClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest('a');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (!href) return;
+      if (/^https?:\/\//i.test(href) && (window as any).electronAPI?.openExternal) {
+        e.preventDefault();
+        (window as any).electronAPI.openExternal(href);
+      }
+    };
+    document.addEventListener('click', handleLinkClick);
+    return () => document.removeEventListener('click', handleLinkClick);
+  }, []);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
