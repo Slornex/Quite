@@ -905,7 +905,7 @@ export default function App() {
                 }}
                 className="px-4 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium cursor-pointer"
               >
-                Got it
+                OK
               </button>
             </div>
           </div>
