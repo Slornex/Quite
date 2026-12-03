@@ -35,26 +35,41 @@ export function estimateTokens(messages: ChatMessage[]): number {
  */
 export function buildContextForAI(path: ChatMessage[]): ChatMessage[] {
   let lastCompressionIdx = -1;
-  for (let i = path.length - 1; i >= 0; i--) {
+  const checkpoints: ChatMessage[] = [];
+  for (let i = 0; i < path.length; i++) {
     if (isCompressionCheckpoint(path[i])) {
       lastCompressionIdx = i;
-      break;
+      checkpoints.push(path[i]);
     }
   }
   if (lastCompressionIdx === -1) return path;
 
-  const cp = path[lastCompressionIdx];
+  const totalCompressed = checkpoints.reduce(
+    (sum, cp) => sum + (cp.compressedCount ?? 0),
+    0
+  );
+  const combinedSummary =
+    checkpoints.length === 1
+      ? checkpoints[0].content
+      : checkpoints
+          .map(
+            (cp, idx) =>
+              `### Checkpoint ${idx + 1} (${cp.compressedCount} messages)\n${cp.content}`
+          )
+          .join('\n\n');
+
+  const lastCp = checkpoints[checkpoints.length - 1];
   const summaryUser: ChatMessage = {
-    id: `${cp.id}-ctx-u`,
+    id: `${lastCp.id}-ctx-u`,
     role: 'user',
-    content: `[Conversation Checkpoint — summary of ${cp.compressedCount} earlier messages]:\n\n${cp.content}`,
-    timestamp: cp.timestamp,
+    content: `[Conversation Checkpoint — summary of ${totalCompressed} earlier messages]:\n\n${combinedSummary}`,
+    timestamp: lastCp.timestamp,
   };
   const summaryAck: ChatMessage = {
-    id: `${cp.id}-ctx-a`,
+    id: `${lastCp.id}-ctx-a`,
     role: 'assistant',
     content: 'Understood. I have the context from the checkpoint summary and will continue from here.',
-    timestamp: cp.timestamp,
+    timestamp: lastCp.timestamp,
   };
   return [summaryUser, summaryAck, ...path.slice(lastCompressionIdx + 1)];
 }

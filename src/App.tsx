@@ -893,16 +893,16 @@ export default function App() {
       }
     }
 
-    const relevantStart = lastCpIdx >= 0 ? lastCpIdx : 0;
+    const relevantStart = lastCpIdx >= 0 ? lastCpIdx + 1 : 0;
     const available = path.slice(relevantStart);
 
     if (available.length === 0) {
-      addToast('info', 'No messages to compress.');
-      return;
-    }
-
-    if (available.length === 1 && isCompressionCheckpoint(available[0])) {
-      addToast('info', 'Already compressed up to the latest message.');
+      addToast(
+        'info',
+        lastCpIdx >= 0
+          ? 'Already compressed up to the latest message.'
+          : 'No messages to compress.'
+      );
       return;
     }
 
