@@ -8,23 +8,15 @@
 !include "WordFunc.nsh"
 
 ; -----------------------------------------------------------------------------
-; 1. Custom Pre-Initialization (Detect running process, existing installation)
+; 1. Custom Pre-Initialization (Detect existing installation)
 ; -----------------------------------------------------------------------------
 !macro customInit
-  ; 1. Check if Quite.exe is running
-  ${nsProcess::FindProcess} "Quite.exe" $R0
-  ${If} $R0 == 0
-    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION \
-      "Quite is currently running.$\r$\nPlease close Quite before continuing with the installation." \
-      IDOK retryProcess
-    Quit
+  ; Note: Do NOT use nsProcess::FindProcess "Quite.exe" here because the
+  ; installer executable itself is named Quite.exe and would match itself.
+  ; electron-builder's built-in CHECK_APP_RUNNING already handles checking
+  ; and closing any running instance inside $INSTDIR.
 
-    retryProcess:
-    ${nsProcess::KillProcess} "Quite.exe" $R0
-    Sleep 1000
-  ${EndIf}
-
-  ; 2. Detect existing installation in Registry
+  ; Detect existing installation in Registry
   ReadRegStr $R2 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Quite" "DisplayVersion"
   ReadRegStr $R3 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Quite" "InstallLocation"
 
