@@ -7,9 +7,11 @@ import {
   Maximize2,
   GitFork,
   CornerDownRight,
+  Bookmark,
+  Minimize2,
 } from 'lucide-react';
 import { ChatMessage } from '../types';
-import { layoutTree } from '../services/branches';
+import { layoutTree, isCompressionCheckpoint } from '../services/branches';
 
 interface BranchDiagramProps {
   isOpen: boolean;
@@ -19,6 +21,7 @@ interface BranchDiagramProps {
   conversationTitle?: string;
   onSelectBranch: (messageId: string) => void;
   onForkToNewChat: (messageId: string, customName?: string) => void;
+  onToggleCheckpoint?: (messageId: string) => void;
 }
 
 interface View {
@@ -41,6 +44,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   conversationTitle,
   onSelectBranch,
   onForkToNewChat,
+  onToggleCheckpoint,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>({ k: 1, tx: 0, ty: 0 });
@@ -416,6 +420,8 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const isSelected = selectedId === node.message.id;
                   const isHovered = hovered?.id === node.message.id;
                   const isFork = forkIds.has(node.message.id);
+                  const isCompressed = isCompressionCheckpoint(node.message);
+                  const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
 
                   return (
                     <g
@@ -441,11 +447,11 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                       onPointerLeave={() => setHovered(null)}
                     >
                       {/* hit target */}
-                      <circle r={13} fill="transparent" />
+                      <circle r={14} fill="transparent" />
 
                       {isFork && (
                         <circle
-                          r={12}
+                          r={13}
                           fill="none"
                           stroke={active ? '#10b981' : '#52525b'}
                           strokeWidth={1}
@@ -454,22 +460,69 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                         />
                       )}
 
-                      <circle
-                        r={isHovered || isSelected ? 8.5 : 6.5}
-                        fill={active ? '#10b981' : '#52525b'}
-                        stroke={active ? '#6ee7b7' : '#3f3f46'}
-                        strokeWidth={1.5}
-                        style={{ transition: 'r 140ms ease, fill 160ms ease' }}
-                      />
+                      {isCompressed ? (
+                        <>
+                          {/* Distinct diamond shape for compression checkpoints */}
+                          <rect
+                            x={isHovered || isSelected ? -8.5 : -7}
+                            y={isHovered || isSelected ? -8.5 : -7}
+                            width={isHovered || isSelected ? 17 : 14}
+                            height={isHovered || isSelected ? 17 : 14}
+                            rx={3}
+                            transform="rotate(45)"
+                            fill={active ? '#f59e0b' : '#78350f'}
+                            stroke={active ? '#fde68a' : '#d97706'}
+                            strokeWidth={1.6}
+                          />
+                          <circle
+                            r={2}
+                            fill={active ? '#fef3c7' : '#fbbf24'}
+                          />
+                          {isSelected && (
+                            <rect
+                              x={-11.5}
+                              y={-11.5}
+                              width={23}
+                              height={23}
+                              rx={4}
+                              transform="rotate(45)"
+                              fill="none"
+                              stroke="#fbbf24"
+                              strokeWidth={1.5}
+                              opacity={0.85}
+                            />
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {isCheckpoint && (
+                            <circle
+                              r={10.5}
+                              fill="none"
+                              stroke="#38bdf8"
+                              strokeWidth={1.5}
+                              opacity={0.9}
+                            />
+                          )}
 
-                      {isSelected && (
-                        <circle
-                          r={12.5}
-                          fill="none"
-                          stroke="#34d399"
-                          strokeWidth={1.5}
-                          opacity={0.85}
-                        />
+                          <circle
+                            r={isHovered || isSelected ? 8.5 : 6.5}
+                            fill={active ? '#10b981' : '#52525b'}
+                            stroke={active ? '#6ee7b7' : '#3f3f46'}
+                            strokeWidth={1.5}
+                            style={{ transition: 'r 140ms ease, fill 160ms ease' }}
+                          />
+
+                          {isSelected && (
+                            <circle
+                              r={13.5}
+                              fill="none"
+                              stroke="#34d399"
+                              strokeWidth={1.5}
+                              opacity={0.85}
+                            />
+                          )}
+                        </>
                       )}
                     </g>
                   );
@@ -500,8 +553,19 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                     transform: placeAbove ? 'translateY(-100%)' : undefined,
                   }}
                 >
-                  <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1">
-                    {roleLabel(m.role)}
+                  <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1 flex items-center gap-1.5">
+                    {isCompressionCheckpoint(m) ? (
+                      <span className="text-amber-400 font-semibold">
+                        Compression Checkpoint · {m.compressedCount} msgs
+                      </span>
+                    ) : (
+                      <>
+                        <span>{roleLabel(m.role)}</span>
+                        {m.isCheckpoint && (
+                          <span className="text-sky-400 font-semibold">· Checkpoint</span>
+                        )}
+                      </>
+                    )}
                   </div>
                   <p className="text-[11px] leading-4 text-zinc-200 max-h-36 overflow-hidden whitespace-pre-wrap break-words">
                     {m.content || '(empty message)'}
@@ -510,6 +574,23 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 document.body
               );
             })()}
+          {/* Map legend */}
+          {layout.nodes.length > 0 && (
+            <div className="absolute bottom-3 left-3 flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-[#1f1f1f]/85 border border-[#2f2f2f] text-[10px] text-zinc-400 pointer-events-none select-none">
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                Active
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full border border-sky-400" />
+                Checkpoint
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rotate-45 rounded-[1px] bg-amber-500" />
+                Compressed
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Footer: selected node actions */}
@@ -517,13 +598,38 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           {selected ? (
             <>
               <div className="min-w-0 flex-1">
-                <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-0.5">
-                  {roleLabel(selected.role)}
+                <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-0.5 flex items-center gap-1.5">
+                  {isCompressionCheckpoint(selected) ? (
+                    <span className="text-amber-400 font-semibold flex items-center gap-1">
+                      <Minimize2 className="w-3 h-3" />
+                      Compression Checkpoint · {selected.compressedCount} messages
+                    </span>
+                  ) : (
+                    <>
+                      <span>{roleLabel(selected.role)}</span>
+                      {selected.isCheckpoint && (
+                        <span className="text-sky-400 font-semibold">· Checkpoint</span>
+                      )}
+                    </>
+                  )}
                 </div>
                 <p className="text-xs leading-5 text-zinc-300 truncate">
                   {selected.content || '(empty message)'}
                 </p>
               </div>
+              {onToggleCheckpoint && !isCompressionCheckpoint(selected) && (
+                <button
+                  onClick={() => onToggleCheckpoint(selected.id)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg transition-colors cursor-pointer shrink-0 ${
+                    selected.isCheckpoint
+                      ? 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                      : 'text-zinc-200 bg-[#2f2f2f] hover:bg-[#3a3a3a]'
+                  }`}
+                >
+                  <Bookmark className={`w-3.5 h-3.5 ${selected.isCheckpoint ? 'fill-current' : ''}`} />
+                  {selected.isCheckpoint ? 'Checkpoint saved' : 'Set checkpoint'}
+                </button>
+              )}
               <button
                 onClick={() => onSelectBranch(selected.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg text-zinc-200 bg-[#2f2f2f] hover:bg-[#3a3a3a] transition-colors cursor-pointer shrink-0"

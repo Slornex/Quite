@@ -1,9 +1,49 @@
-import { DatabaseSchema, AppSettings, Conversation } from '../types';
+import { DatabaseSchema, AppSettings, CompressionSettings, CompressionStyle, Conversation } from '../types';
 import { sessionKeys } from './keyStore';
 import { defaultShortcuts } from './shortcuts';
 import { migrateConversation } from './branches';
 
 const STORAGE_KEY = 'quite_offline_backup';
+
+export const COMPRESSION_PRESETS: Record<Exclude<CompressionStyle, 'custom'>, { label: string; desc: string; prompt: string }> = {
+  balanced: {
+    label: 'Balanced (Structured)',
+    desc: 'Structured Markdown sections for goals, facts, code, and next steps.',
+    prompt: `You are a precision context-compaction engine. Compress the conversation into a concise, structured Markdown checkpoint so the conversation can continue seamlessly without losing critical context.
+
+Use these sections (omit any that are empty):
+## Session Goal
+What the user is trying to accomplish.
+## Key Facts & Decisions
+Confirmed requirements, user preferences, constraints, and decisions made.
+## Code, Files & Artifacts
+Important file paths, symbol names, commands, or code snippets established so far.
+## Open Questions / Next Steps
+Unresolved issues or pending tasks.
+
+Drop pleasantries and redundant back-and-forth.`,
+  },
+  concise: {
+    label: 'Concise (Bullets)',
+    desc: 'Ultra-compact bullet points to maximize token savings.',
+    prompt:
+      'Compress the conversation into a brief, high-signal bullet list. Keep only essential facts, decisions, exact identifiers/paths, and pending tasks. Omit all filler and repetition.',
+  },
+  detailed: {
+    label: 'Detailed (Technical)',
+    desc: 'Preserves exact code snippets, configs, errors, and technical details.',
+    prompt: `Compress the conversation into a thorough technical checkpoint. Preserve exact code blocks, file paths, error messages, API signatures, configuration values, and step-by-step decisions while removing conversational filler.`,
+  },
+};
+
+export const defaultCompressionSettings: CompressionSettings = {
+  mode: 'from_checkpoint',
+  keepRecentMessages: 0,
+  style: 'balanced',
+  prompt: COMPRESSION_PRESETS.balanced.prompt,
+  autoCompress: false,
+  autoCompressThreshold: 16000,
+};
 
 export const defaultSettings: AppSettings = {
   endpoints: [],
@@ -43,6 +83,7 @@ Your goal: be someone people enjoy talking to, because you are helpful, honest, 
   defaultSystemRoleId: 'sys-1',
   theme: 'dark',
   shortcuts: defaultShortcuts,
+  compression: defaultCompressionSettings,
 };
 
 const initialDb: DatabaseSchema = {

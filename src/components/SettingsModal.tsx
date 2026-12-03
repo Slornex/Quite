@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppSettings, EndpointConfig, ModelConfig, ShortcutConfig, SystemRole } from '../types';
-import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX, Info, RefreshCw, ExternalLink, AlertTriangle } from 'lucide-react';
+import { AppSettings, CompressionSettings, CompressionStyle, EndpointConfig, ModelConfig, ShortcutConfig, SystemRole } from '../types';
+import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX, Info, RefreshCw, ExternalLink, AlertTriangle, Minimize2, Palette, Check } from 'lucide-react';
 import { defaultShortcuts, comboFromEvent, displayCombo } from '../services/shortcuts';
 import { normalizeBaseUrl } from '../services/ai';
-import { defaultSettings, saveDatabase } from '../services/storage';
+import { defaultSettings, defaultCompressionSettings, COMPRESSION_PRESETS, saveDatabase } from '../services/storage';
+import { THEMES } from '../services/themes';
 import { MarkdownContent } from './MarkdownContent';
 
 const APP_VERSION = '1.1.0';
@@ -248,10 +249,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onSave,
 }) => {
-  const [currentTab, setCurrentTab] = useState<'endpoints' | 'system' | 'shortcuts' | 'about'>('endpoints');
+  const [currentTab, setCurrentTab] = useState<'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'about'>('endpoints');
   const [formData, setFormData] = useState<AppSettings>({
     ...settings,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+    compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   });
   const [activeEndpointEditId, setActiveEndpointEditId] = useState<string | null>(null);
   const [newModelId, setNewModelId] = useState('');
@@ -405,6 +407,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFormData({
       ...settings,
       shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+      compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     });
     setActiveEndpointEditId(null);
     setCurrentTab('endpoints');
@@ -430,12 +433,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  const updateCompression = (patch: Partial<CompressionSettings>) =>
+    setFormData((prev) => ({
+      ...prev,
+      compression: {
+        ...defaultCompressionSettings,
+        ...(prev.compression || {}),
+        ...patch,
+      },
+    }));
+
+  // Live-preview selected theme while Settings is open.
+  useEffect(() => {
+    if (!isOpen) return;
+    document.documentElement.setAttribute('data-theme', formData.theme || 'dark');
+  }, [isOpen, formData.theme]);
+
   // Compare the staged form against the live settings so the footer can show
   // whether there is anything to save.
   const normalize = (value: AppSettings) =>
     JSON.stringify({
       ...value,
       shortcuts: { ...defaultShortcuts, ...(value.shortcuts || {}) },
+      compression: { ...defaultCompressionSettings, ...(value.compression || {}) },
     });
   const dirty = normalize(formData) !== normalize(settings);
 
@@ -784,6 +804,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Shortcuts
             </button>
             <button
+              onClick={() => setCurrentTab('compression')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
+                currentTab === 'compression'
+                  ? 'bg-[#282828] text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+              }`}
+            >
+              <Minimize2 className="w-4 h-4" />
+              Compression
+            </button>
+            <button
+              onClick={() => setCurrentTab('appearance')}
+              className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
+                currentTab === 'appearance'
+                  ? 'bg-[#282828] text-white shadow-sm'
+                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+              }`}
+            >
+              <Palette className="w-4 h-4" />
+              Appearance
+            </button>
+            <button
               onClick={() => setCurrentTab('about')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left mt-auto ${
                 currentTab === 'about'
@@ -993,6 +1035,358 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     message box in and out; the model-selector shortcut opens the picker.
                   </p>
                 </div>
+              </div>
+            )}
+
+            {currentTab === 'compression' && (
+              <div className="flex flex-col gap-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white mb-1">Context Compression</h3>
+                  <p className="text-xs text-zinc-400">
+                    Configure how older messages are summarized into a checkpoint when you click Compress in the app bar.
+                  </p>
+                </div>
+
+                {/* Compression scope */}
+                <div className="flex flex-col gap-2.5 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                  <div>
+                    <p className="text-sm text-zinc-200 font-medium">Compression scope</p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Choose which messages are included when you click Compress.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    {(
+                      [
+                        {
+                          mode: 'from_checkpoint' as const,
+                          title: 'Whole chat from last checkpoint',
+                          badge: '(Default)',
+                          desc: 'Compresses all messages from the last checkpoint (or start of chat) regardless of message count.',
+                        },
+                        {
+                          mode: 'keep_recent' as const,
+                          title: 'Keep recent messages',
+                          desc: 'Keep the latest N messages verbatim after the compression checkpoint.',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (formData.compression?.mode ?? 'from_checkpoint') === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => updateCompression({ mode: opt.mode })}
+                          className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-emerald-500/60 bg-emerald-500/10'
+                              : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              active ? 'border-emerald-400' : 'border-zinc-600'
+                            }`}
+                          >
+                            {active && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                          </span>
+                          <div className="flex-1">
+                            <p className="text-xs font-medium text-zinc-100">
+                              {opt.title}
+                              {'badge' in opt && opt.badge && (
+                                <span className="text-[10px] text-emerald-400 font-normal ml-1">{opt.badge}</span>
+                              )}
+                            </p>
+                            <p className="text-[11px] text-zinc-400 mt-0.5">{opt.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {formData.compression?.mode === 'keep_recent' && (
+                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 gap-4">
+                      <p className="text-xs text-zinc-300">Messages to keep verbatim</p>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={formData.compression?.keepRecentMessages ?? defaultCompressionSettings.keepRecentMessages}
+                        onChange={(e) => {
+                          const val = Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0));
+                          updateCompression({ keepRecentMessages: val });
+                        }}
+                        className="w-20 bg-[#242424] border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 text-center font-mono focus:outline-none focus:border-emerald-500/60"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Auto-compress */}
+                <div className="flex flex-col gap-2.5 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm text-zinc-200 font-medium">Auto-compress</p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Automatically compress when active context exceeds a token threshold.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(formData.compression?.autoCompress)}
+                      onClick={() =>
+                        updateCompression({ autoCompress: !formData.compression?.autoCompress })
+                      }
+                      className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
+                        formData.compression?.autoCompress ? 'bg-emerald-500' : 'bg-zinc-700'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                          formData.compression?.autoCompress ? 'translate-x-5' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {formData.compression?.autoCompress && (
+                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 gap-4">
+                      <p className="text-xs text-zinc-300">Token threshold (approx.)</p>
+                      <input
+                        type="number"
+                        min={2000}
+                        max={200000}
+                        step={1000}
+                        value={formData.compression?.autoCompressThreshold ?? defaultCompressionSettings.autoCompressThreshold}
+                        onChange={(e) => {
+                          const val = Math.max(2000, Math.min(200000, parseInt(e.target.value, 10) || 16000));
+                          updateCompression({ autoCompressThreshold: val });
+                        }}
+                        className="w-28 bg-[#242424] border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 text-center font-mono focus:outline-none focus:border-emerald-500/60"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Summary style */}
+                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                  <div>
+                    <p className="text-sm text-zinc-200 font-medium">Summary style</p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Pick a standard compaction format or write your own custom prompt below.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(Object.keys(COMPRESSION_PRESETS) as Exclude<CompressionStyle, 'custom'>[]).map((key) => {
+                      const preset = COMPRESSION_PRESETS[key];
+                      const active = (formData.compression?.style ?? 'balanced') === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => updateCompression({ style: key, prompt: preset.prompt })}
+                          className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-emerald-500/60 bg-emerald-500/10'
+                              : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                          }`}
+                        >
+                          <p className="text-xs font-medium text-zinc-100">{preset.label}</p>
+                          <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">{preset.desc}</p>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => updateCompression({ style: 'custom' })}
+                      className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                        formData.compression?.style === 'custom'
+                          ? 'border-emerald-500/60 bg-emerald-500/10'
+                          : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                      }`}
+                    >
+                      <p className="text-xs font-medium text-zinc-100">Custom</p>
+                      <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
+                        Edit the prompt directly for your own compaction format.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Compression model */}
+                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                  <div>
+                    <p className="text-sm text-zinc-200 font-medium">Compression model</p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                      Choose a dedicated model for summarizing, or use the active conversation&apos;s model.
+                    </p>
+                  </div>
+                  <select
+                    value={
+                      formData.compression?.endpointId && formData.compression?.model
+                        ? `${formData.compression.endpointId}::${formData.compression.model}`
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        updateCompression({ endpointId: undefined, model: undefined });
+                      } else {
+                        const sep = val.indexOf('::');
+                        updateCompression({
+                          endpointId: val.slice(0, sep),
+                          model: val.slice(sep + 2),
+                        });
+                      }
+                    }}
+                    className="w-full bg-[#242424] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500/60"
+                  >
+                    <option value="">Use active chat model (default)</option>
+                    {formData.endpoints
+                      .filter((ep) => ep.baseUrl?.trim() && (ep.models?.length ?? 0) > 0)
+                      .map((ep) => (
+                        <optgroup key={ep.id} label={ep.name || 'Provider'}>
+                          {ep.models.map((m) => (
+                            <option key={`${ep.id}::${m.id}`} value={`${ep.id}::${m.id}`}>
+                              {m.nickname || m.id}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                  </select>
+                </div>
+
+                {/* Compression prompt */}
+                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-sm text-zinc-200 font-medium">Compression prompt</p>
+                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                        Instructions sent to the model when creating a compression checkpoint.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCompression({
+                          style: 'balanced',
+                          prompt: defaultCompressionSettings.prompt,
+                        })
+                      }
+                      className="px-2.5 py-1 text-[11px] rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:bg-[#2a2a2a] transition-colors cursor-pointer"
+                    >
+                      Reset default
+                    </button>
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={formData.compression?.prompt ?? defaultCompressionSettings.prompt}
+                    onChange={(e) =>
+                      updateCompression({ style: 'custom', prompt: e.target.value })
+                    }
+                    className="w-full bg-[#242424] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-200 leading-relaxed resize-y focus:outline-none focus:border-emerald-500/60"
+                  />
+                </div>
+
+                <div className="p-3 bg-zinc-900/40 rounded-xl border border-zinc-800/80 flex items-start gap-3">
+                  <Minimize2 className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    Compressing creates a checkpoint node in your conversation tree. Full history remains accessible in the chat and map, while future replies only send the checkpoint summary and recent messages to the model.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {currentTab === 'appearance' && (
+              <div className="flex flex-col gap-5">
+                <div>
+                  <h3 className="text-sm font-semibold text-white mb-1">Appearance</h3>
+                  <p className="text-xs text-zinc-400">
+                    Choose a modern theme for your workspace. Changes preview immediately.
+                  </p>
+                </div>
+
+                {(['dark', 'light'] as const).map((mode) => (
+                  <div key={mode} className="flex flex-col gap-2.5">
+                    <label className="text-[10px] text-zinc-500 font-medium uppercase tracking-wider">
+                      {mode === 'dark' ? 'Dark Themes' : 'Light Themes'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      {THEMES.filter((t) => t.mode === mode).map((t) => {
+                        const active = (formData.theme || 'dark') === t.id;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                theme: t.id,
+                              }))
+                            }
+                            className={`group flex flex-col gap-2.5 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                              active
+                                ? 'border-emerald-500/70 bg-[#242424] ring-1 ring-emerald-500/30'
+                                : 'border-zinc-800 bg-[#181818] hover:border-zinc-700'
+                            }`}
+                          >
+                            {/* Mini UI swatch preview */}
+                            <div
+                              className="w-full h-14 rounded-lg overflow-hidden border border-black/25 flex"
+                              style={{ backgroundColor: t.preview.bg }}
+                            >
+                              <div
+                                className="w-1/4 h-full p-1.5 flex flex-col gap-1 border-r border-black/15"
+                                style={{ backgroundColor: t.preview.sidebar }}
+                              >
+                                <span
+                                  className="w-full h-1.5 rounded-full opacity-70"
+                                  style={{ backgroundColor: t.preview.accent }}
+                                />
+                                <span
+                                  className="w-3/4 h-1 rounded-full opacity-35"
+                                  style={{ backgroundColor: t.preview.surface }}
+                                />
+                              </div>
+                              <div className="flex-1 p-2 flex flex-col justify-between">
+                                <div className="flex justify-end">
+                                  <span
+                                    className="w-10 h-2.5 rounded-md"
+                                    style={{ backgroundColor: t.preview.userBubble }}
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className="w-12 h-2.5 rounded-md"
+                                    style={{ backgroundColor: t.preview.surface }}
+                                  />
+                                  <span
+                                    className="w-2 h-2 rounded-full ml-auto"
+                                    style={{ backgroundColor: t.preview.accent }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-zinc-100 truncate">{t.name}</p>
+                                <p className="text-[10px] text-zinc-400 truncate mt-0.5">{t.description}</p>
+                              </div>
+                              {active && (
+                                <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                                  <Check className="w-3 h-3" />
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 

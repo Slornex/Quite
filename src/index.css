@@ -187,3 +187,215 @@ a,
     box-shadow 150ms ease,
     transform 150ms ease;
 }
+
+/* ========================================================================== */
+/* Modern Themes                                                              */
+/* ========================================================================== */
+
+:root[data-theme='forest'] {
+  --th-main: #101915;
+  --th-sidebar: #0a110e;
+  --th-panel: #131f1a;
+  --th-surface: #192821;
+  --th-elevated: #22352c;
+  --th-user: #1c3b2e;
+  --th-user-hover: #224738;
+  --th-border: #23382e;
+  --th-scroll: #2a4538;
+  --th-scroll-hover: #385c4b;
+}
+
+:root[data-theme='sky'] {
+  --th-main: #0f1722;
+  --th-sidebar: #090f17;
+  --th-panel: #131e2c;
+  --th-surface: #182536;
+  --th-elevated: #213248;
+  --th-user: #1e3a5f;
+  --th-user-hover: #244570;
+  --th-border: #22344a;
+  --th-scroll: #2a415c;
+  --th-scroll-hover: #385578;
+}
+
+:root[data-theme='midnight'] {
+  --th-main: #12121c;
+  --th-sidebar: #0b0b12;
+  --th-panel: #161622;
+  --th-surface: #1c1c2b;
+  --th-elevated: #26263a;
+  --th-user: #312e81;
+  --th-user-hover: #373491;
+  --th-border: #27273c;
+  --th-scroll: #333352;
+  --th-scroll-hover: #44446b;
+}
+
+:root[data-theme='ocean'] {
+  --th-main: #0d181c;
+  --th-sidebar: #081014;
+  --th-panel: #101f24;
+  --th-surface: #15272e;
+  --th-elevated: #1d353e;
+  --th-user: #155e75;
+  --th-user-hover: #186b85;
+  --th-border: #1e3740;
+  --th-scroll: #264652;
+  --th-scroll-hover: #325c6b;
+}
+
+:root[data-theme='sunset'] {
+  --th-main: #1a1216;
+  --th-sidebar: #120b0e;
+  --th-panel: #20161b;
+  --th-surface: #281b21;
+  --th-elevated: #36242c;
+  --th-user: #6b2137;
+  --th-user-hover: #7d2741;
+  --th-border: #38252e;
+  --th-scroll: #4a303c;
+  --th-scroll-hover: #613f4f;
+}
+
+:root[data-theme='espresso'] {
+  --th-main: #191512;
+  --th-sidebar: #110e0c;
+  --th-panel: #1f1a16;
+  --th-surface: #28211c;
+  --th-elevated: #362c25;
+  --th-user: #573c26;
+  --th-user-hover: #66472d;
+  --th-border: #382e26;
+  --th-scroll: #4a3c32;
+  --th-scroll-hover: #614f41;
+}
+
+:root[data-theme='nord'] {
+  --th-main: #2e3440;
+  --th-sidebar: #242933;
+  --th-panel: #333a47;
+  --th-surface: #3b4252;
+  --th-elevated: #434c5e;
+  --th-user: #4c566a;
+  --th-user-hover: #566178;
+  --th-border: #434c5e;
+  --th-scroll: #4c566a;
+  --th-scroll-hover: #5e6a82;
+}
+
+:root[data-theme='sky-light'] {
+  --th-main: #f4f8fc;
+  --th-sidebar: #e7eff8;
+  --th-panel: #ffffff;
+  --th-surface: #edf3fa;
+  --th-elevated: #dce7f3;
+  --th-user: #0284c7;
+  --th-user-hover: #0369a1;
+  --th-border: #d0dfef;
+  --th-scroll: #b8cde3;
+  --th-scroll-hover: #9ab6d4;
+}
+
+:root[data-theme='light'] {
+  --th-main: #fafafa;
+  --th-sidebar: #f1f1f3;
+  --th-panel: #ffffff;
+  --th-surface: #f4f4f5;
+  --th-elevated: #e4e4e7;
+  --th-user: #18181b;
+  --th-user-hover: #27272a;
+  --th-border: #e4e4e7;
+  --th-scroll: #d4d4d8;
+  --th-scroll-hover: #a1a1aa;
+}
+
+:root[data-theme]:not([data-theme='dark']) ::-webkit-scrollbar-thumb {
+  background: var(--th-scroll);
+}
+:root[data-theme]:not([data-theme='dark']) ::-webkit-scrollbar-thumb:hover {
+  background: var(--th-scroll-hover);
+}
+
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#212121\] {
+  background-color: var(--th-main);
+}
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#171717\] {
+  background-color: var(--th-sidebar);
+}
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#181818\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#1b1b1b\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#1e1e1e\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#1f1f1f\] {
+  background-color: var(--th-panel);
+}
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#202020\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#242424\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#252525\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#282828\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#2a2a2a\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#2f2f2f\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#303030\],
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#202020\]:hover,
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#252525\]:hover,
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#2a2a2a\]:hover,
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#2f2f2f\]:hover {
+  background-color: var(--th-surface);
+}
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#3a3a3a\],
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#404040\],
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#3a3a3a\]:hover {
+  background-color: var(--th-elevated);
+}
+:root[data-theme]:not([data-theme='dark']) .bg-\[\#374151\] {
+  background-color: var(--th-user);
+}
+:root[data-theme]:not([data-theme='dark']) .hover\:bg-\[\#3d4757\]:hover {
+  background-color: var(--th-user-hover);
+}
+:root[data-theme]:not([data-theme='dark']) .border-\[\#262626\],
+:root[data-theme]:not([data-theme='dark']) .border-\[\#2a2a2a\],
+:root[data-theme]:not([data-theme='dark']) .border-\[\#2a2a2a\]\/40,
+:root[data-theme]:not([data-theme='dark']) .border-\[\#2f2f2f\],
+:root[data-theme]:not([data-theme='dark']) .border-\[\#3a3a3a\],
+:root[data-theme]:not([data-theme='dark']) .border-\[\#3f3f3f\],
+:root[data-theme]:not([data-theme='dark']) .border-zinc-800,
+:root[data-theme]:not([data-theme='dark']) .border-zinc-800\/80,
+:root[data-theme]:not([data-theme='dark']) .border-zinc-700 {
+  border-color: var(--th-border);
+}
+
+/* Light theme text adjustments */
+:root[data-theme='light'] .text-white,
+:root[data-theme='sky-light'] .text-white,
+:root[data-theme='light'] .text-zinc-100,
+:root[data-theme='sky-light'] .text-zinc-100 {
+  color: #0f172a;
+}
+:root[data-theme='light'] .text-zinc-200,
+:root[data-theme='sky-light'] .text-zinc-200,
+:root[data-theme='light'] .text-gray-200,
+:root[data-theme='sky-light'] .text-gray-200 {
+  color: #1e293b;
+}
+:root[data-theme='light'] .text-zinc-300,
+:root[data-theme='sky-light'] .text-zinc-300 {
+  color: #334155;
+}
+:root[data-theme='light'] .text-zinc-400,
+:root[data-theme='sky-light'] .text-zinc-400,
+:root[data-theme='light'] .text-gray-400,
+:root[data-theme='sky-light'] .text-gray-400 {
+  color: #475569;
+}
+:root[data-theme='light'] .text-zinc-500,
+:root[data-theme='sky-light'] .text-zinc-500 {
+  color: #64748b;
+}
+:root[data-theme='light'] .bg-\[\#374151\],
+:root[data-theme='sky-light'] .bg-\[\#374151\] {
+  color: #ffffff;
+}
+:root[data-theme='light'] .bg-red-600,
+:root[data-theme='sky-light'] .bg-red-600 {
+  color: #ffffff;
+}

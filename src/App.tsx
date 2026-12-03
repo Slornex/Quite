@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Conversation, AppSettings, ChatMessage, EndpointConfig, ModelGroup } from './types';
-import { loadDatabase, saveDatabase, defaultSettings } from './services/storage';
-import { sendChatMessage, generateChatTitle } from './services/ai';
+import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
+import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
-import { getActivePath, getPathTo, getSiblings, deepestLeaf } from './services/branches';
+import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { SettingsModal } from './components/SettingsModal';
@@ -59,6 +59,11 @@ export default function App() {
     '';
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
 
+  // Apply active theme to <html>
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', settings.theme || 'dark');
+  }, [settings.theme]);
+
   // Open all external http/https links in the user's default browser
   useEffect(() => {
     const handleLinkClick = (e: MouseEvent) => {
@@ -77,6 +82,7 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }>>([]);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
@@ -553,7 +559,7 @@ export default function App() {
         endpoint: activeEndpoint,
         model: targetConv.model || activeEndpoint?.models[0]?.id,
         systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
-        messages: updatedMessages,
+        messages: buildContextForAI(updatedMessages),
         onDelta: (delta) => {
           accumulatedContent += delta;
           flusher.push(accumulatedContent);
@@ -563,8 +569,21 @@ export default function App() {
       flusher.flush();
 
       // Save to persistence once completed
+      let shouldAutoCompress = false;
       setConversations((latestConvs) => {
         persistState(latestConvs, settingsRef.current);
+        const compCfg = settingsRef.current.compression;
+        if (compCfg?.autoCompress) {
+          const updatedConv = latestConvs.find((c) => c.id === targetConv!.id);
+          if (updatedConv) {
+            const latestPath = getActivePath(updatedConv.messages, updatedConv.activeLeafId);
+            const activeTokens = estimateTokens(buildContextForAI(latestPath));
+            const threshold = Math.max(2000, Number(compCfg.autoCompressThreshold) || 16000);
+            if (activeTokens >= threshold) {
+              shouldAutoCompress = true;
+            }
+          }
+        }
         return latestConvs;
       });
 
@@ -576,6 +595,10 @@ export default function App() {
           targetConv.model || activeEndpoint.models[0]?.id || '',
           updatedTitle
         );
+      }
+
+      if (shouldAutoCompress) {
+        void handleCompressConversation(targetConv.id);
       }
     } catch (err: any) {
       flusher.cancel();
@@ -665,7 +688,7 @@ export default function App() {
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
-        messages: contextMessages,
+        messages: buildContextForAI(contextMessages),
         onDelta: (delta) => {
           acc += delta;
           flusher.push(acc);
@@ -782,7 +805,7 @@ export default function App() {
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
-        messages: [...contextBefore, newUser],
+        messages: buildContextForAI([...contextBefore, newUser]),
         onDelta: (delta) => {
           acc += delta;
           flusher.push(acc);
@@ -810,6 +833,159 @@ export default function App() {
       );
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleToggleCheckpoint = (messageId: string, label?: string) => {
+    if (isLoading || isCompressing) return;
+    let added = false;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (!c.messages.some((m) => m.id === messageId)) return c;
+        return {
+          ...c,
+          updatedAt: Date.now(),
+          messages: c.messages.map((m) => {
+            if (m.id !== messageId) return m;
+            if (isCompressionCheckpoint(m)) return m;
+            const nextVal = !m.isCheckpoint;
+            added = nextVal;
+            return {
+              ...m,
+              isCheckpoint: nextVal,
+              checkpointLabel: nextVal ? (label?.trim() || m.checkpointLabel || 'Checkpoint') : undefined,
+            };
+          }),
+        };
+      });
+      persistState(next, settingsRef.current);
+      return next;
+    });
+    addToast('info', added ? 'Checkpoint saved.' : 'Checkpoint removed.');
+  };
+
+  const handleCompressConversation = async (targetConvId?: string) => {
+    if (isCompressing) return;
+    if (!targetConvId && isLoading) return;
+    const conv = targetConvId
+      ? conversations.find((c) => c.id === targetConvId) || activeConversation
+      : activeConversation;
+    if (!conv) return;
+
+    const path = getActivePath(conv.messages, conv.activeLeafId);
+    if (path.length === 0) {
+      addToast('info', 'No messages to compress.');
+      return;
+    }
+
+    const compSettings = {
+      ...defaultCompressionSettings,
+      ...(settings.compression || {}),
+    };
+
+    const mode = compSettings.mode ?? 'from_checkpoint';
+
+    let lastCpIdx = -1;
+    for (let i = path.length - 1; i >= 0; i--) {
+      if (mode === 'from_checkpoint' ? path[i].isCheckpoint : isCompressionCheckpoint(path[i])) {
+        lastCpIdx = i;
+        break;
+      }
+    }
+
+    const relevantStart = lastCpIdx >= 0 ? lastCpIdx : 0;
+    const available = path.slice(relevantStart);
+
+    if (available.length === 0) {
+      addToast('info', 'No messages to compress.');
+      return;
+    }
+
+    if (available.length === 1 && isCompressionCheckpoint(available[0])) {
+      addToast('info', 'Already compressed up to the latest message.');
+      return;
+    }
+
+    const keepRecent =
+      mode === 'from_checkpoint'
+        ? 0
+        : Math.max(0, Number(compSettings.keepRecentMessages) || 0);
+    const compressCount =
+      keepRecent === 0 ? available.length : available.length - keepRecent;
+
+    if (compressCount <= 0) {
+      addToast(
+        'info',
+        `Need more than ${keepRecent} messages to compress (adjust in Settings → Compression).`
+      );
+      return;
+    }
+
+    const compEndpoint =
+      (compSettings.endpointId &&
+        settings.endpoints.find((e) => e.id === compSettings.endpointId)) ||
+      activeEndpoint;
+
+    if (!isEndpointReady(compEndpoint)) {
+      setErrorMessage('Please add or configure a provider in Settings.');
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    const compModel =
+      compSettings.model || conv.model || compEndpoint?.models[0]?.id || '';
+
+    const toCompress = available.slice(0, compressCount);
+    const firstKept = available[compressCount];
+    const lastCompressed = toCompress[toCompress.length - 1];
+
+    setIsCompressing(true);
+    setErrorMessage(null);
+
+    try {
+      const summary = await compressConversationMessages({
+        endpoint: compEndpoint,
+        model: compModel,
+        messages: toCompress,
+        prompt: compSettings.prompt || defaultCompressionSettings.prompt,
+      });
+
+      const cpId = 'cp-' + Date.now();
+      const cpMessage: ChatMessage = {
+        id: cpId,
+        role: 'system',
+        content: summary,
+        timestamp: Date.now(),
+        parentId: lastCompressed.id,
+        isCheckpoint: true,
+        compressedCount: toCompress.length,
+      };
+
+      setConversations((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== conv.id) return c;
+          const updatedMsgs = c.messages.map((m) =>
+            firstKept && m.id === firstKept.id ? { ...m, parentId: cpId } : m
+          );
+          return {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [...updatedMsgs, cpMessage],
+            activeLeafId: firstKept ? c.activeLeafId : cpId,
+          };
+        });
+        persistState(next, settingsRef.current);
+        return next;
+      });
+
+      addToast('success', `Compressed ${toCompress.length} messages into a checkpoint.`);
+    } catch (err: any) {
+      console.error('Compression error:', err);
+      const msg = err?.message || 'Failed to compress conversation.';
+      setErrorMessage(msg);
+      addToast('error', msg);
+    } finally {
+      setIsCompressing(false);
     }
   };
 
@@ -877,6 +1053,9 @@ export default function App() {
           onSystemRoleMenuOpenChange={setSystemRoleMenuOpen}
           diagramOpen={diagramOpen}
           onDiagramOpenChange={setDiagramOpen}
+          onCompress={() => void handleCompressConversation()}
+          isCompressing={isCompressing}
+          onToggleCheckpoint={handleToggleCheckpoint}
         />
       </main>
 

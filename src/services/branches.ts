@@ -11,6 +11,54 @@ export function parentKey(m: ChatMessage): string | null {
   return m.parentId ?? null;
 }
 
+export function isCompressionCheckpoint(m: ChatMessage): boolean {
+  return Boolean(m.isCheckpoint && (m.compressedCount ?? 0) > 0);
+}
+
+/**
+ * Rough token estimate (~4 chars per token + per-message overhead) used for
+ * context-budget awareness and optional auto-compression.
+ */
+export function estimateTokens(messages: ChatMessage[]): number {
+  let chars = 0;
+  for (const m of messages) {
+    chars += (m.content?.length ?? 0) + 16;
+  }
+  return Math.ceil(chars / 4);
+}
+
+/**
+ * Slices a linear conversation path so the AI only receives messages from the
+ * latest compression checkpoint onwards, replacing earlier turns with a
+ * standard user/assistant checkpoint pair so the single top-level system
+ * prompt (and prompt-cache prefix) stays intact across all providers.
+ */
+export function buildContextForAI(path: ChatMessage[]): ChatMessage[] {
+  let lastCompressionIdx = -1;
+  for (let i = path.length - 1; i >= 0; i--) {
+    if (isCompressionCheckpoint(path[i])) {
+      lastCompressionIdx = i;
+      break;
+    }
+  }
+  if (lastCompressionIdx === -1) return path;
+
+  const cp = path[lastCompressionIdx];
+  const summaryUser: ChatMessage = {
+    id: `${cp.id}-ctx-u`,
+    role: 'user',
+    content: `[Conversation Checkpoint — summary of ${cp.compressedCount} earlier messages]:\n\n${cp.content}`,
+    timestamp: cp.timestamp,
+  };
+  const summaryAck: ChatMessage = {
+    id: `${cp.id}-ctx-a`,
+    role: 'assistant',
+    content: 'Understood. I have the context from the checkpoint summary and will continue from here.',
+    timestamp: cp.timestamp,
+  };
+  return [summaryUser, summaryAck, ...path.slice(lastCompressionIdx + 1)];
+}
+
 export function getActivePath(
   messages: ChatMessage[],
   leafId?: string | null

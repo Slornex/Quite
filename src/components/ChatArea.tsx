@@ -13,8 +13,12 @@ import {
   ChevronRight,
   GitFork,
   Network,
+  Minimize2,
+  Bookmark,
+  Loader2,
 } from 'lucide-react';
 import { ChatMessage, ModelGroup, SystemRole } from '../types';
+import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../services/branches';
 import { MarkdownContent } from './MarkdownContent';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
@@ -52,6 +56,9 @@ interface ChatAreaProps {
   onSystemRoleMenuOpenChange?: (open: boolean) => void;
   diagramOpen: boolean;
   onDiagramOpenChange: (open: boolean) => void;
+  onCompress?: () => void;
+  isCompressing?: boolean;
+  onToggleCheckpoint?: (messageId: string) => void;
 }
 
 const LOADING_WORDS = [
@@ -150,6 +157,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onSystemRoleMenuOpenChange,
   diagramOpen,
   onDiagramOpenChange,
+  onCompress,
+  isCompressing = false,
+  onToggleCheckpoint,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -181,6 +191,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     onForkBranch?.(forkDialog.messageId, name);
     setForkDialog(null);
   };
+
+  const activeContextTokens = useMemo(
+    () => estimateTokens(buildContextForAI(messages)),
+    [messages]
+  );
 
   // Leave room for the native window controls drawn over the title bar.
   // Windows/Linux draw the minimise/maximise/close overlay on the right.
@@ -274,7 +289,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       return;
     }
     if (stickToBottom.current) followBottom();
-  }, [messages, isLoading, conversationId]);
+  }, [messages, isLoading, isCompressing, conversationId]);
 
   useEffect(() => stopAutoScroll, []);
 
@@ -337,14 +352,36 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             )}
           </div>
 
-          <button
-            onClick={() => onDiagramOpenChange(true)}
-            title="Open conversation map (Ctrl+M)"
-            aria-label="Open conversation map"
-            className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#252525] transition-colors no-drag cursor-pointer"
-          >
-            <Network className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onDiagramOpenChange(true)}
+              title="Open conversation map (Ctrl+M)"
+              aria-label="Open conversation map"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#252525] transition-colors no-drag cursor-pointer"
+            >
+              <Network className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={() => onCompress?.()}
+              disabled={isLoading || isCompressing || messages.length === 0}
+              title={
+                isCompressing
+                  ? 'Compressing conversation...'
+                  : messages.length > 0
+                    ? `Compress conversation (~${activeContextTokens.toLocaleString()} tokens in active context)`
+                    : 'Compress conversation into checkpoint'
+              }
+              aria-label="Compress conversation"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-amber-300 hover:bg-[#252525] disabled:opacity-35 disabled:pointer-events-none transition-colors no-drag cursor-pointer"
+            >
+              {isCompressing ? (
+                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+              ) : (
+                <Minimize2 className="w-4 h-4" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Messages Scroll Area */}
@@ -365,7 +402,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </div>
             ) : (
               messages.map((m) => {
-                const isUser = m.role === 'user';
+                const isCompressed = isCompressionCheckpoint(m);
+                const isUser = m.role === 'user' && !isCompressed;
                 const sibling = siblingInfo.get(m.id) ?? null;
                 const canSwap = !!sibling && sibling.total > 1;
                 const isEditing = editingId === m.id;
@@ -373,20 +411,36 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 // The empty assistant node is the streaming slot: show the
                 // loader inside it so it never swaps elements (and jumps).
                 const isPendingReply =
-                  !isUser && isLoading && !m.content && m.id === lastMessage?.id;
+                  !isUser && !isCompressed && isLoading && !m.content && m.id === lastMessage?.id;
 
                 return (
-                  <div
-                    key={m.id}
-                    className={`message-enter group flex gap-4 items-start ${
-                      isUser ? 'justify-end' : 'justify-start'
-                    }`}
-                  >
+                  <React.Fragment key={m.id}>
+                    {isCompressed && (
+                      <div className="message-enter flex items-center gap-3 w-full my-3">
+                        <div className="flex-1 h-px bg-amber-500/30" />
+                        <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-400/90 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
+                          <Minimize2 className="w-3 h-3" />
+                          Compressed · {m.compressedCount} messages
+                        </span>
+                        <div className="flex-1 h-px bg-amber-500/30" />
+                      </div>
+                    )}
                     <div
-                      className={`relative flex flex-col items-start ${
-                        isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
+                      className={`message-enter group flex gap-4 items-start ${
+                        isUser ? 'justify-end' : 'justify-start'
                       }`}
                     >
+                      <div
+                        className={`relative flex flex-col items-start ${
+                          isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
+                        }`}
+                      >
+                        {m.isCheckpoint && !isCompressed && (
+                          <div className={`flex items-center gap-1 text-[10px] font-medium text-sky-400 mb-1 ${isUser ? 'self-end mr-1' : 'ml-1'}`}>
+                            <Bookmark className="w-3 h-3 fill-current" />
+                            <span>{m.checkpointLabel || 'Checkpoint'}</span>
+                          </div>
+                        )}
                       {isEditing ? (
                         <div className="edit-pop-in w-full rounded-2xl px-4 py-3 bg-[#2f2f2f] border border-zinc-600">
                           <textarea
@@ -471,7 +525,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             <ActionButton onClick={() => startEdit(m)} title="Edit">
                               <Pencil className="w-3.5 h-3.5" />
                             </ActionButton>
-                          ) : (
+                          ) : !isCompressed ? (
                             <ActionButton
                               onClick={() => onRegenerate?.(m.id)}
                               title="Regenerate (creates a branch)"
@@ -479,7 +533,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                             </ActionButton>
-                          )}
+                          ) : null}
 
                           <ActionButton
                             onClick={() => openForkDialog(m.id)}
@@ -488,6 +542,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                           >
                             <GitFork className="w-3.5 h-3.5" />
                           </ActionButton>
+
+                          {!isCompressed && (
+                            <ActionButton
+                              onClick={() => onToggleCheckpoint?.(m.id)}
+                              title={m.isCheckpoint ? 'Remove checkpoint' : 'Save checkpoint'}
+                              disabled={isLoading}
+                            >
+                              <Bookmark
+                                className={`w-3.5 h-3.5 ${m.isCheckpoint ? 'text-sky-400 fill-current' : ''}`}
+                              />
+                            </ActionButton>
+                          )}
 
                           {canSwap && (
                             <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[#3a3a3a]">
@@ -512,8 +578,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       )}
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               })
+            )}
+
+            {isCompressing && (
+              <div className="message-enter flex flex-col items-center gap-3 my-3">
+                <div className="flex items-center gap-3 w-full">
+                  <div className="flex-1 h-px bg-amber-500/25" />
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Compressing...
+                  </span>
+                  <div className="flex-1 h-px bg-amber-500/25" />
+                </div>
+              </div>
             )}
 
             {errorMessage && (
@@ -526,7 +606,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
 
         {/* Bottom Typing Area */}
-        <div className="p-4 border-t border-transparent bg-gradient-to-t from-[#212121] via-[#212121] to-transparent">
+        <div className="p-4 bg-[#212121]">
           <div className="w-full max-w-3xl mx-auto relative flex flex-col bg-[#2f2f2f] rounded-2xl border border-[#3f3f3f] shadow-lg focus-within:border-zinc-500 transition-colors">
             <textarea
               ref={textareaRef}
@@ -646,6 +726,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onForkBranch?.(id, customName);
           onDiagramOpenChange(false);
         }}
+        onToggleCheckpoint={onToggleCheckpoint}
       />
     </div>
   );
