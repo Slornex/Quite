@@ -1,13 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Conversation, AppSettings, ChatMessage, EndpointConfig, ModelGroup } from './types';
-import { loadDatabase, saveDatabase, defaultSettings } from './services/storage';
-import { sendChatMessage, generateChatTitle } from './services/ai';
+import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
+import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
-import { getActivePath, getPathTo, getSiblings, deepestLeaf } from './services/branches';
+import { applyTheme } from './services/themes';
+import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { SettingsModal } from './components/SettingsModal';
-import { CheckCircle, X } from 'lucide-react';
+import { UpdateModal, AppUpdateState } from './components/UpdateModal';
+import { MarkdownContent } from './components/MarkdownContent';
+import { CheckCircle, X, Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
 
 /**
  * Coalesce streamed deltas into a single React update per animation frame.
@@ -57,14 +60,206 @@ export default function App() {
     settings.systemRoles?.[0]?.prompt ||
     '';
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
+
+  // Apply active theme to <html> and native window titlebar
+  useEffect(() => {
+    applyTheme(settings.theme);
+  }, [settings.theme]);
+
+  // Open all external http/https links in the user's default browser
+  useEffect(() => {
+    const handleLinkClick = (e: MouseEvent) => {
+      const anchor = (e.target as HTMLElement | null)?.closest('a');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href');
+      if (!href) return;
+      if (/^https?:\/\//i.test(href) && (window as any).electronAPI?.openExternal) {
+        e.preventDefault();
+        (window as any).electronAPI.openExternal(href);
+      }
+    };
+    document.addEventListener('click', handleLinkClick);
+    return () => document.removeEventListener('click', handleLinkClick);
+  }, []);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }>>([]);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
+  const [preferredSystemRoleId, setPreferredSystemRoleId] = useState<string | null | undefined>(undefined);
   const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
+  const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
+  const [updatedModal, setUpdatedModal] = useState<{ version: string; notes: string } | null>(null);
+  const [appVersion, setAppVersion] = useState<string>('1.1.0');
+  const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
+  const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
+
+  // Sync app version & subscribe to Electron auto-updater events
+  useEffect(() => {
+    let active = true;
+    const updater = window.electronAPI?.updater;
+
+    const initVersion = async () => {
+      const currentVersion = updater ? await updater.getVersion().catch(() => '1.1.0') : '1.1.0';
+      if (!active) return;
+      setAppVersion(currentVersion);
+
+      const KEY = 'quite_last_seen_version';
+      try {
+        const last = localStorage.getItem(KEY);
+        if (!last) {
+          localStorage.setItem(KEY, currentVersion);
+        } else if (last !== currentVersion) {
+          setUpdatedModal({
+            version: currentVersion,
+            notes: 'Quite has been updated with new features, improvements, and bug fixes.',
+          });
+          fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
+            headers: { Accept: 'application/vnd.github+json' },
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((rel) => {
+              const relVer = String(rel?.tag_name || '').replace(/^v/i, '').trim();
+              if (rel?.body && relVer === currentVersion) {
+                setUpdatedModal((prev) =>
+                  prev ? { ...prev, notes: String(rel.body) } : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    void initVersion();
+
+    if (!updater) return () => { active = false; };
+
+    const unsubscribe = updater.onEvent((event) => {
+      if (event.type === 'checking') {
+        setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
+      } else if (event.type === 'available') {
+        setUpdateState({
+          status: 'available',
+          version: event.version,
+          notes: event.notes,
+          downloadUrl: event.downloadUrl,
+          releaseUrl: event.releaseUrl,
+        });
+        setUpdateModalOpen(true);
+      } else if (event.type === 'not-available') {
+        setUpdateState({ status: 'latest', version: event.version });
+      } else if (event.type === 'progress') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'downloading',
+          progress: {
+            percent: event.percent,
+            bytesPerSecond: event.bytesPerSecond,
+            transferred: event.transferred,
+            total: event.total,
+          },
+        }));
+      } else if (event.type === 'downloaded') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'downloaded',
+          version: event.version,
+          notes: event.notes || prev.notes,
+        }));
+        setUpdateModalOpen(true);
+      } else if (event.type === 'error') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: event.message,
+        }));
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    if (updateState.status === 'checking' || updateState.status === 'downloading') return;
+    setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
+
+    if (window.electronAPI?.updater) {
+      await window.electronAPI.updater.checkForUpdates(false);
+      return;
+    }
+
+    // Browser preview fallback
+    try {
+      const res = await fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error('Failed to check updates');
+      const release = await res.json();
+      const latestTag = String(release?.tag_name || '').replace(/^v/i, '').trim();
+      const pa = latestTag.split('.').map((n: string) => parseInt(n, 10) || 0);
+      const pb = appVersion.split('.').map((n: string) => parseInt(n, 10) || 0);
+      let cmp = 0;
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const diff = (pa[i] || 0) - (pb[i] || 0);
+        if (diff !== 0) {
+          cmp = diff;
+          break;
+        }
+      }
+      if (!latestTag || cmp <= 0) {
+        setUpdateState({ status: 'latest', version: appVersion });
+        return;
+      }
+      const exeAsset = Array.isArray(release.assets)
+        ? release.assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'))
+        : null;
+      setUpdateState({
+        status: 'available',
+        version: latestTag,
+        notes: String(release?.body || 'No release notes provided.'),
+        downloadUrl:
+          exeAsset?.browser_download_url ||
+          release?.html_url ||
+          'https://github.com/slornex/Quite/releases/latest',
+      });
+      setUpdateModalOpen(true);
+    } catch (err: any) {
+      setUpdateState({ status: 'error', error: err?.message || 'Failed to check updates.' });
+    }
+  }, [updateState.status, appVersion]);
+
+  const handleDownloadUpdate = useCallback(async () => {
+    if (window.electronAPI?.updater) {
+      setUpdateState((prev) => ({
+        ...prev,
+        status: 'downloading',
+        progress: { percent: 0, bytesPerSecond: 0, transferred: 0, total: 0 },
+        error: undefined,
+      }));
+      const res = await window.electronAPI.updater.downloadUpdate();
+      if (res?.openedExternal) {
+        setUpdateModalOpen(false);
+        setUpdateState((prev) => ({ ...prev, status: 'available' }));
+      }
+      return;
+    }
+    if (updateState.downloadUrl) {
+      window.open(updateState.downloadUrl, '_blank', 'noreferrer');
+    }
+  }, [updateState.downloadUrl]);
+
+  const handleInstallUpdate = useCallback(() => {
+    void window.electronAPI?.updater?.installUpdate();
+  }, []);
 
   // Initial database load
   useEffect(() => {
@@ -109,26 +304,36 @@ export default function App() {
   };
 
   /** Copies the path up to `messageId` into a brand new conversation. */
-  const handleForkToNewChat = (messageId: string) => {
+  const handleForkToNewChat = (messageId: string, customName?: string) => {
     const conv = activeConversation;
     if (!conv) return;
     const path = getActivePath(conv.messages, messageId);
     if (path.length === 0) return;
 
-    const firstUser = path.find((m) => m.role === 'user');
-    const baseTitle =
-      (firstUser?.content || conv.title || 'Forked chat')
+    let title: string;
+    if (customName && customName.trim()) {
+      // User supplied a name — still deduplicate if it collides.
+      const taken = new Set(conversations.map((c) => c.title));
+      title = customName.trim();
+      let n = 2;
+      while (taken.has(title)) {
+        title = `${customName.trim()} (${n})`;
+        n += 1;
+      }
+    } else {
+      // Fall back: use the conversation's own title as the base.
+      const baseTitle = (conv.title || 'Forked chat')
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 40) || 'Forked chat';
+        .slice(0, 50) || 'Forked chat';
 
-    // Mark forks so they are easy to spot in the sidebar.
-    const taken = new Set(conversations.map((c) => c.title));
-    let title = `${baseTitle} (fork)`;
-    let n = 2;
-    while (taken.has(title)) {
-      title = `${baseTitle} (fork ${n})`;
-      n += 1;
+      const taken = new Set(conversations.map((c) => c.title));
+      title = `${baseTitle} (fork)`;
+      let n = 2;
+      while (taken.has(title)) {
+        title = `${baseTitle} (fork ${n})`;
+        n += 1;
+      }
     }
 
     const forked: Conversation = {
@@ -178,6 +383,27 @@ export default function App() {
       ? settings.endpoints.find((e) => e.id === settings.activeEndpointId)?.models[0]?.id
       : undefined) ||
     '';
+
+  const handleSelectSystemRole = (roleId: string | null) => {
+    setPreferredSystemRoleId(roleId);
+    // null = "None" — clear system prompt for this conversation.
+    const prompt =
+      roleId === null
+        ? ''
+        : (settings.systemRoles?.find((r) => r.id === roleId)?.prompt ?? '');
+
+    if (!activeId) return;
+
+    setConversations((prev) => {
+      const next = prev.map((c) =>
+        c.id === activeId
+          ? { ...c, systemPrompt: prompt, updatedAt: Date.now() }
+          : c
+      );
+      persistState(next, settingsRef.current);
+      return next;
+    });
+  };
 
   const handleSelectModel = (model: string, endpointId: string) => {
     setPreferredModel(model);
@@ -304,6 +530,16 @@ export default function App() {
     persistState(updated, settings);
   };
 
+  const handleRenameConversation = (id: string, newTitle: string) => {
+    const trimmed = newTitle.trim();
+    if (!trimmed) return;
+    const updated = conversations.map((c) =>
+      c.id === id ? { ...c, title: trimmed, updatedAt: Date.now() } : c
+    );
+    setConversations(updated);
+    persistState(updated, settings);
+  };
+
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     persistState(conversations, newSettings);
@@ -368,6 +604,12 @@ export default function App() {
 
     // If no conversation is active, create one
     if (!targetConv) {
+      const initialSystemPrompt =
+        preferredSystemRoleId === null
+          ? ''
+          : preferredSystemRoleId !== undefined
+            ? (settings.systemRoles?.find((r) => r.id === preferredSystemRoleId)?.prompt ?? '')
+            : defaultSystemPrompt;
       const newConv: Conversation = {
         id: 'chat-' + Date.now(),
         title: input.trim().slice(0, 30) || 'New chat',
@@ -375,6 +617,7 @@ export default function App() {
         updatedAt: Date.now(),
         endpointId: settings.activeEndpointId,
         model: preferredModel || activeEndpoint?.models[0]?.id,
+        systemPrompt: initialSystemPrompt,
         messages: [],
       };
       currentConvs = [newConv, ...conversations];
@@ -451,8 +694,8 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: targetConv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: targetConv.systemPrompt || defaultSystemPrompt,
-        messages: updatedMessages,
+        systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
+        messages: buildContextForAI(updatedMessages),
         onDelta: (delta) => {
           accumulatedContent += delta;
           flusher.push(accumulatedContent);
@@ -462,8 +705,21 @@ export default function App() {
       flusher.flush();
 
       // Save to persistence once completed
+      let shouldAutoCompress = false;
       setConversations((latestConvs) => {
-        persistState(latestConvs, settings);
+        persistState(latestConvs, settingsRef.current);
+        const compCfg = settingsRef.current.compression;
+        if (compCfg?.autoCompress) {
+          const updatedConv = latestConvs.find((c) => c.id === targetConv!.id);
+          if (updatedConv) {
+            const latestPath = getActivePath(updatedConv.messages, updatedConv.activeLeafId);
+            const activeTokens = estimateTokens(buildContextForAI(latestPath));
+            const threshold = Math.max(2000, Number(compCfg.autoCompressThreshold) || 16000);
+            if (activeTokens >= threshold) {
+              shouldAutoCompress = true;
+            }
+          }
+        }
         return latestConvs;
       });
 
@@ -475,6 +731,10 @@ export default function App() {
           targetConv.model || activeEndpoint.models[0]?.id || '',
           updatedTitle
         );
+      }
+
+      if (shouldAutoCompress) {
+        void handleCompressConversation(targetConv.id);
       }
     } catch (err: any) {
       flusher.cancel();
@@ -563,8 +823,8 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
-        messages: contextMessages,
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        messages: buildContextForAI(contextMessages),
         onDelta: (delta) => {
           acc += delta;
           flusher.push(acc);
@@ -574,7 +834,7 @@ export default function App() {
       flusher.flush();
 
       setConversations((prev) => {
-        persistState(prev, settings);
+        persistState(prev, settingsRef.current);
         return prev;
       });
     } catch (err: any) {
@@ -680,8 +940,8 @@ export default function App() {
       await sendChatMessage({
         endpoint: activeEndpoint,
         model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt || defaultSystemPrompt,
-        messages: [...contextBefore, newUser],
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        messages: buildContextForAI([...contextBefore, newUser]),
         onDelta: (delta) => {
           acc += delta;
           flusher.push(acc);
@@ -691,7 +951,7 @@ export default function App() {
       flusher.flush();
 
       setConversations((prev) => {
-        persistState(prev, settings);
+        persistState(prev, settingsRef.current);
         return prev;
       });
     } catch (err: any) {
@@ -712,8 +972,161 @@ export default function App() {
     }
   };
 
+  const handleToggleCheckpoint = (messageId: string, label?: string) => {
+    if (isLoading || isCompressing) return;
+    let added = false;
+    setConversations((prev) => {
+      const next = prev.map((c) => {
+        if (!c.messages.some((m) => m.id === messageId)) return c;
+        return {
+          ...c,
+          updatedAt: Date.now(),
+          messages: c.messages.map((m) => {
+            if (m.id !== messageId) return m;
+            if (isCompressionCheckpoint(m)) return m;
+            const nextVal = !m.isCheckpoint;
+            added = nextVal;
+            return {
+              ...m,
+              isCheckpoint: nextVal,
+              checkpointLabel: nextVal ? (label?.trim() || m.checkpointLabel || 'Checkpoint') : undefined,
+            };
+          }),
+        };
+      });
+      persistState(next, settingsRef.current);
+      return next;
+    });
+    addToast('info', added ? 'Checkpoint saved.' : 'Checkpoint removed.');
+  };
+
+  const handleCompressConversation = async (targetConvId?: string) => {
+    if (isCompressing) return;
+    if (!targetConvId && isLoading) return;
+    const conv = targetConvId
+      ? conversations.find((c) => c.id === targetConvId) || activeConversation
+      : activeConversation;
+    if (!conv) return;
+
+    const path = getActivePath(conv.messages, conv.activeLeafId);
+    if (path.length === 0) {
+      addToast('info', 'No messages to compress.');
+      return;
+    }
+
+    const compSettings = {
+      ...defaultCompressionSettings,
+      ...(settings.compression || {}),
+    };
+
+    const mode = compSettings.mode ?? 'from_checkpoint';
+
+    let lastCpIdx = -1;
+    for (let i = path.length - 1; i >= 0; i--) {
+      if (mode === 'from_checkpoint' ? path[i].isCheckpoint : isCompressionCheckpoint(path[i])) {
+        lastCpIdx = i;
+        break;
+      }
+    }
+
+    const relevantStart = lastCpIdx >= 0 ? lastCpIdx + 1 : 0;
+    const available = path.slice(relevantStart);
+
+    if (available.length === 0) {
+      addToast(
+        'info',
+        lastCpIdx >= 0
+          ? 'Already compressed up to the latest message.'
+          : 'No messages to compress.'
+      );
+      return;
+    }
+
+    const keepRecent =
+      mode === 'from_checkpoint'
+        ? 0
+        : Math.max(0, Number(compSettings.keepRecentMessages) || 0);
+    const compressCount =
+      keepRecent === 0 ? available.length : available.length - keepRecent;
+
+    if (compressCount <= 0) {
+      addToast(
+        'info',
+        `Need more than ${keepRecent} messages to compress (adjust in Settings → Compression).`
+      );
+      return;
+    }
+
+    const compEndpoint =
+      (compSettings.endpointId &&
+        settings.endpoints.find((e) => e.id === compSettings.endpointId)) ||
+      activeEndpoint;
+
+    if (!isEndpointReady(compEndpoint)) {
+      setErrorMessage('Please add or configure a provider in Settings.');
+      setIsSettingsOpen(true);
+      return;
+    }
+
+    const compModel =
+      compSettings.model || conv.model || compEndpoint?.models[0]?.id || '';
+
+    const toCompress = available.slice(0, compressCount);
+    const firstKept = available[compressCount];
+    const lastCompressed = toCompress[toCompress.length - 1];
+
+    setIsCompressing(true);
+    setErrorMessage(null);
+
+    try {
+      const summary = await compressConversationMessages({
+        endpoint: compEndpoint,
+        model: compModel,
+        messages: toCompress,
+        prompt: compSettings.prompt || defaultCompressionSettings.prompt,
+      });
+
+      const cpId = 'cp-' + Date.now();
+      const cpMessage: ChatMessage = {
+        id: cpId,
+        role: 'system',
+        content: summary,
+        timestamp: Date.now(),
+        parentId: lastCompressed.id,
+        isCheckpoint: true,
+        compressedCount: toCompress.length,
+      };
+
+      setConversations((prev) => {
+        const next = prev.map((c) => {
+          if (c.id !== conv.id) return c;
+          const updatedMsgs = c.messages.map((m) =>
+            firstKept && m.id === firstKept.id ? { ...m, parentId: cpId } : m
+          );
+          return {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [...updatedMsgs, cpMessage],
+            activeLeafId: firstKept ? c.activeLeafId : cpId,
+          };
+        });
+        persistState(next, settingsRef.current);
+        return next;
+      });
+
+      addToast('success', `Compressed ${toCompress.length} messages into a checkpoint.`);
+    } catch (err: any) {
+      console.error('Compression error:', err);
+      const msg = err?.message || 'Failed to compress conversation.';
+      setErrorMessage(msg);
+      addToast('error', msg);
+    } finally {
+      setIsCompressing(false);
+    }
+  };
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#212121]">
+    <div className="flex h-screen w-screen overflow-hidden bg-th-main text-th-text">
       <Sidebar
         conversations={conversations}
         activeId={activeId}
@@ -723,6 +1136,7 @@ export default function App() {
         }}
         onNewChat={handleNewChat}
         onDeleteConversation={handleDeleteConversation}
+        onRenameConversation={handleRenameConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isOpen={isSidebarOpen}
         onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -753,8 +1167,31 @@ export default function App() {
           modelMenuOpen={modelMenuOpen}
           onModelMenuOpenChange={setModelMenuOpen}
           onAddProvider={() => setIsSettingsOpen(true)}
+          systemRoles={settings.systemRoles ?? []}
+          activeSystemRoleId={
+            (() => {
+              if (!activeConversation) {
+                return preferredSystemRoleId !== undefined
+                  ? preferredSystemRoleId
+                  : (settings.defaultSystemRoleId ?? null);
+              }
+              if (activeConversation.systemPrompt === undefined) {
+                return settings.defaultSystemRoleId ?? null;
+              }
+              const prompt = activeConversation.systemPrompt;
+              if (!prompt) return null;
+              const match = (settings.systemRoles ?? []).find((r) => r.prompt === prompt);
+              return match?.id ?? null;
+            })()
+          }
+          onSelectSystemRole={handleSelectSystemRole}
+          systemRoleMenuOpen={systemRoleMenuOpen}
+          onSystemRoleMenuOpenChange={setSystemRoleMenuOpen}
           diagramOpen={diagramOpen}
           onDiagramOpenChange={setDiagramOpen}
+          onCompress={() => void handleCompressConversation()}
+          isCompressing={isCompressing}
+          onToggleCheckpoint={handleToggleCheckpoint}
         />
       </main>
 
@@ -763,7 +1200,85 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
+        appVersion={appVersion}
+        updateState={updateState}
+        onCheckUpdates={handleCheckForUpdates}
+        onDownloadUpdate={handleDownloadUpdate}
+        onInstallUpdate={handleInstallUpdate}
       />
+
+      <UpdateModal
+        isOpen={updateModalOpen}
+        currentVersion={appVersion}
+        updateState={updateState}
+        onDownload={handleDownloadUpdate}
+        onInstall={handleInstallUpdate}
+        onRetry={handleCheckForUpdates}
+        onClose={() => setUpdateModalOpen(false)}
+      />
+
+      {!updateModalOpen && (updateState.status === 'downloading' || updateState.status === 'downloaded') && (
+        <button
+          type="button"
+          onClick={() => setUpdateModalOpen(true)}
+          className="fixed bottom-4 right-4 z-[75] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-th-panel border border-th-border shadow-lg text-xs text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+        >
+          {updateState.status === 'downloading' ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-th-muted" />
+              <span>
+                Downloading update… {Math.round(updateState.progress?.percent ?? 0)}%
+              </span>
+            </>
+          ) : (
+            <>
+              <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Update ready — Restart to install</span>
+            </>
+          )}
+        </button>
+      )}
+
+      {updatedModal && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => {
+            try {
+              localStorage.setItem('quite_last_seen_version', updatedModal.version);
+            } catch {}
+            setUpdatedModal(null);
+          }}
+        >
+          <div
+            className="bg-th-panel border border-th-border w-[440px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 mb-2 text-emerald-500">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <h3 className="text-sm font-semibold text-th-text">
+                Quite Updated to v{updatedModal.version}
+              </h3>
+            </div>
+            <div className="max-h-56 overflow-y-auto pr-1 text-xs text-th-text-2 mb-5">
+              <MarkdownContent content={updatedModal.notes} />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    localStorage.setItem('quite_last_seen_version', updatedModal.version);
+                  } catch {}
+                  setUpdatedModal(null);
+                }}
+                className="px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} onDismiss={dismissToast} />

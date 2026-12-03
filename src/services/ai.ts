@@ -257,7 +257,7 @@ export async function generateChatTitle({
         {
           role: 'system',
           content:
-            'You name chat conversations. Given the user\'s first message, reply with a concise title of 3 to 6 words. Use plain text only: no quotes, no markdown, no trailing punctuation, and no explanation.',
+            'You name chat conversations. Given the user\'s first message, reply with a short title of 2 to 4 words. Use plain text only: no quotes, no markdown, no trailing punctuation, and no explanation.',
         },
         { role: 'user', content: userMessage.slice(0, 2000) },
       ],
@@ -275,14 +275,84 @@ export async function generateChatTitle({
   }
 
   const raw = String(json?.choices?.[0]?.message?.content ?? '');
-  const title = raw
+  let title = raw
     .replace(/^[\s"'`*#>-]+/, '')
     .replace(/[\s"'`*]+$/, '')
     .replace(/\s+/g, ' ')
     .replace(/[.:;!?]+$/, '')
     .trim();
 
+  // Enforce max 4 words if the model was overly verbose
+  const words = title.split(' ').filter(Boolean);
+  if (words.length > 4) {
+    title = words.slice(0, 4).join(' ');
+  }
+
   return title.slice(0, 60);
+}
+
+/**
+ * Summarize a slice of conversation messages into a compact checkpoint using
+ * the configured compression prompt and endpoint/model.
+ */
+export async function compressConversationMessages({
+  endpoint,
+  model,
+  messages,
+  prompt,
+}: {
+  endpoint: EndpointConfig;
+  model: string;
+  messages: ChatMessage[];
+  prompt: string;
+}): Promise<string> {
+  const url = chatCompletionsUrl(endpoint.baseUrl);
+  const transcript = messages
+    .map((m) => {
+      const label =
+        m.isCheckpoint && (m.compressedCount ?? 0) > 0
+          ? 'Previous Checkpoint Summary'
+          : m.role === 'user'
+            ? 'User'
+            : m.role === 'assistant'
+              ? 'Assistant'
+              : 'System';
+      return `${label}:\n${m.content}`;
+    })
+    .join('\n\n---\n\n');
+
+  const res = await httpPost(
+    url,
+    buildHeaders(endpoint),
+    JSON.stringify({
+      model: model || endpoint.models[0]?.id,
+      messages: [
+        { role: 'system', content: prompt.trim() },
+        {
+          role: 'user',
+          content: `Please compress the following conversation history into a checkpoint:\n\n${transcript}`,
+        },
+      ],
+      stream: false,
+    })
+  );
+
+  if (!res.ok) {
+    throw new Error(formatApiError(res.status, res.text || res.error || 'Compression failed'));
+  }
+
+  let json: any;
+  try {
+    json = JSON.parse(res.text);
+  } catch {
+    throw new Error('Invalid response from compression model.');
+  }
+
+  const summary = String(json?.choices?.[0]?.message?.content ?? '').trim();
+  if (!summary) {
+    throw new Error('Compression model returned an empty summary.');
+  }
+  return summary;
 }
 
 export async function sendChatMessage({

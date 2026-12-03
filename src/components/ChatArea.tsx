@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUp,
   Bot,
@@ -12,17 +13,22 @@ import {
   ChevronRight,
   GitFork,
   Network,
+  Minimize2,
+  Bookmark,
+  Loader2,
 } from 'lucide-react';
-import { ChatMessage, ModelGroup } from '../types';
+import { ChatMessage, ModelGroup, SystemRole } from '../types';
+import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../services/branches';
 import { MarkdownContent } from './MarkdownContent';
 import { ModelSelector } from './ModelSelector';
+import { SystemRoleSelector } from './SystemRoleSelector';
 import { BranchDiagram } from './BranchDiagram';
 
 interface ChatAreaProps {
   messages: ChatMessage[];
   allMessages?: ChatMessage[];
   onSelectBranch?: (messageId: string) => void;
-  onForkBranch?: (messageId: string) => void;
+  onForkBranch?: (messageId: string, customName?: string) => void;
   conversationTitle?: string;
   conversationId?: string | null;
   input: string;
@@ -43,8 +49,16 @@ interface ChatAreaProps {
   onModelMenuOpenChange?: (open: boolean) => void;
   /** Opens Settings → Providers when no provider/model is configured. */
   onAddProvider?: () => void;
+  systemRoles?: SystemRole[];
+  activeSystemRoleId?: string | null;
+  onSelectSystemRole?: (roleId: string | null) => void;
+  systemRoleMenuOpen?: boolean;
+  onSystemRoleMenuOpenChange?: (open: boolean) => void;
   diagramOpen: boolean;
   onDiagramOpenChange: (open: boolean) => void;
+  onCompress?: () => void;
+  isCompressing?: boolean;
+  onToggleCheckpoint?: (messageId: string) => void;
 }
 
 const LOADING_WORDS = [
@@ -60,7 +74,7 @@ const LOADING_WORDS = [
 
 const LoadingDot: React.FC<{ delay: number }> = ({ delay }) => (
   <span
-    className="loading-dot inline-block w-1 h-1 rounded-full bg-zinc-400"
+    className="loading-dot inline-block w-1 h-1 rounded-full bg-th-muted"
     style={{ animationDelay: `${delay}ms` }}
   />
 );
@@ -106,7 +120,7 @@ const ActionButton: React.FC<{
     onClick={onClick}
     title={title}
     disabled={disabled}
-    className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-[#2f2f2f] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed no-drag"
+    className="p-1.5 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed no-drag"
   >
     {children}
   </button>
@@ -136,8 +150,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   modelMenuOpen = false,
   onModelMenuOpenChange,
   onAddProvider,
+  systemRoles = [],
+  activeSystemRoleId = null,
+  onSelectSystemRole,
+  systemRoleMenuOpen = false,
+  onSystemRoleMenuOpenChange,
   diagramOpen,
   onDiagramOpenChange,
+  onCompress,
+  isCompressing = false,
+  onToggleCheckpoint,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -148,6 +170,32 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>('');
+  const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  const [forkName, setForkName] = useState('');
+  const forkInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Focus fork name input whenever dialog opens.
+  useEffect(() => {
+    if (forkDialog) requestAnimationFrame(() => forkInputRef.current?.focus());
+  }, [forkDialog]);
+
+  const openForkDialog = (messageId: string) => {
+    const defaultName = (conversationTitle || 'Forked chat').trim().slice(0, 50) + ' (fork)';
+    setForkName('');
+    setForkDialog({ messageId, defaultName });
+  };
+
+  const confirmFork = () => {
+    if (!forkDialog) return;
+    const name = forkName.trim() || forkDialog.defaultName;
+    onForkBranch?.(forkDialog.messageId, name);
+    setForkDialog(null);
+  };
+
+  const activeContextTokens = useMemo(
+    () => estimateTokens(buildContextForAI(messages)),
+    [messages]
+  );
 
   // Leave room for the native window controls drawn over the title bar.
   // Windows/Linux draw the minimise/maximise/close overlay on the right.
@@ -241,7 +289,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       return;
     }
     if (stickToBottom.current) followBottom();
-  }, [messages, isLoading, conversationId]);
+  }, [messages, isLoading, isCompressing, conversationId]);
 
   useEffect(() => stopAutoScroll, []);
 
@@ -285,11 +333,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
 
   return (
-    <div className="flex-1 flex h-full bg-[#212121] overflow-hidden">
+    <div className="flex-1 flex h-full bg-th-main overflow-hidden">
       <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
         {/* Title / Top status minimal bar */}
         <div
-          className="h-10 pl-3 flex items-center justify-between border-b border-[#2a2a2a]/40 drag-region shrink-0"
+          className="h-10 pl-3 flex items-center justify-between border-b border-th-border-subtle/60 drag-region shrink-0"
           style={{ paddingRight: overlayPad }}
         >
           <div className="flex items-center">
@@ -297,21 +345,43 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <button
                 onClick={onToggleSidebar}
                 title="Open sidebar"
-                className="sidebar-toggle-enter p-1.5 -ml-1 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
+                className="sidebar-toggle-enter p-1.5 -ml-1 text-th-muted hover:text-th-text hover:bg-th-surface rounded-lg transition-colors no-drag cursor-pointer"
               >
                 <PanelLeft className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          <button
-            onClick={() => onDiagramOpenChange(true)}
-            title="Open conversation map (Ctrl+M)"
-            aria-label="Open conversation map"
-            className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-[#252525] transition-colors no-drag cursor-pointer"
-          >
-            <Network className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => onDiagramOpenChange(true)}
+              title="Open conversation map (Ctrl+M)"
+              aria-label="Open conversation map"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors no-drag cursor-pointer"
+            >
+              <Network className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={() => onCompress?.()}
+              disabled={isLoading || isCompressing || messages.length === 0}
+              title={
+                isCompressing
+                  ? 'Compressing conversation...'
+                  : messages.length > 0
+                    ? `Compress conversation (~${activeContextTokens.toLocaleString()} tokens in active context)`
+                    : 'Compress conversation into checkpoint'
+              }
+              aria-label="Compress conversation"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-amber-500 hover:bg-th-surface disabled:opacity-35 disabled:pointer-events-none transition-colors no-drag cursor-pointer"
+            >
+              {isCompressing ? (
+                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+              ) : (
+                <Minimize2 className="w-4 h-4" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Messages Scroll Area */}
@@ -322,17 +392,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onTouchStart={stopAutoScroll}
           className="flex-1 overflow-y-auto px-6 py-6"
         >
-          <div className="w-full max-w-3xl mx-auto space-y-6">
+          <div className="w-full max-w-3xl mx-auto space-y-7">
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center">
-                <div className="w-12 h-12 rounded-2xl bg-zinc-800/80 border border-zinc-700/60 flex items-center justify-center mb-4 text-zinc-300 shadow-md">
+                <div className="w-12 h-12 rounded-2xl bg-th-surface border border-th-border flex items-center justify-center mb-4 text-th-text-2 shadow-md">
                   <Bot className="w-6 h-6" />
                 </div>
-                <p className="text-sm font-medium text-zinc-300">Start a new chat</p>
+                <p className="text-sm font-medium text-th-text-2">Start a new chat</p>
               </div>
             ) : (
               messages.map((m) => {
-                const isUser = m.role === 'user';
+                const isCompressed = isCompressionCheckpoint(m);
+                const isUser = m.role === 'user' && !isCompressed;
                 const sibling = siblingInfo.get(m.id) ?? null;
                 const canSwap = !!sibling && sibling.total > 1;
                 const isEditing = editingId === m.id;
@@ -340,22 +411,38 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 // The empty assistant node is the streaming slot: show the
                 // loader inside it so it never swaps elements (and jumps).
                 const isPendingReply =
-                  !isUser && isLoading && !m.content && m.id === lastMessage?.id;
+                  !isUser && !isCompressed && isLoading && !m.content && m.id === lastMessage?.id;
 
                 return (
-                  <div
-                    key={m.id}
-                    className={`message-enter group flex gap-4 items-start ${
-                      isUser ? 'justify-end' : 'justify-start'
-                    }`}
-                  >
+                  <React.Fragment key={m.id}>
+                    {isCompressed && (
+                      <div className="message-enter flex items-center gap-3 w-full my-3">
+                        <div className="flex-1 h-px bg-amber-500/30" />
+                        <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-400/90 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
+                          <Minimize2 className="w-3 h-3" />
+                          Compressed · {m.compressedCount} messages
+                        </span>
+                        <div className="flex-1 h-px bg-amber-500/30" />
+                      </div>
+                    )}
                     <div
-                      className={`relative flex flex-col items-start ${
-                        isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
+                      className={`message-enter group flex gap-4 items-start ${
+                        isUser ? 'justify-end' : 'justify-start'
                       }`}
                     >
+                      <div
+                        className={`relative flex flex-col items-start ${
+                          isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
+                        }`}
+                      >
+                        {m.isCheckpoint && !isCompressed && (
+                          <div className={`flex items-center gap-1 text-[10px] font-medium text-sky-400 mb-1 ${isUser ? 'self-end mr-1' : 'ml-1'}`}>
+                            <Bookmark className="w-3 h-3 fill-current" />
+                            <span>{m.checkpointLabel || 'Checkpoint'}</span>
+                          </div>
+                        )}
                       {isEditing ? (
-                        <div className="edit-pop-in w-full rounded-2xl px-4 py-3 bg-[#2f2f2f] border border-zinc-600">
+                        <div className="edit-pop-in w-full rounded-2xl px-4 py-3 bg-th-surface border border-th-border-strong">
                           <textarea
                             value={editText}
                             onChange={(e) => setEditText(e.target.value)}
@@ -368,18 +455,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             }}
                             rows={3}
                             autoFocus
-                            className="w-full bg-transparent text-zinc-100 text-sm resize-none focus:outline-none"
+                            className="w-full bg-transparent text-th-text text-sm resize-none focus:outline-none"
                           />
                           <div className="flex justify-end gap-2 mt-2">
                             <button
                               onClick={cancelEdit}
-                              className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer no-drag"
+                              className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer no-drag"
                             >
                               Cancel
                             </button>
                             <button
                               onClick={() => commitEdit(m.id)}
-                              className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors cursor-pointer no-drag"
+                              className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors cursor-pointer no-drag"
                             >
                               Save &amp; Submit
                             </button>
@@ -400,10 +487,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                               : undefined
                           }
                           title={isUser ? 'Click to edit' : undefined}
-                          className={`selectable-text px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                          className={`selectable-text text-sm whitespace-pre-wrap break-words transition-all duration-150 ${
                             isUser
-                              ? 'bg-[#374151] text-zinc-100 rounded-[14px_14px_14px_0] pr-6 shadow-sm cursor-pointer hover:bg-[#3d4757] transition-colors'
-                              : 'text-zinc-200 rounded-[14px_0_14px_14px] min-h-[46px]'
+                              ? 'bg-th-user text-th-user-text border border-white/10 rounded-2xl rounded-br-sm px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:bg-th-user-hover'
+                              : isCompressed
+                                ? 'bg-th-surface/45 border border-th-border-subtle rounded-2xl px-4 py-3 text-th-text leading-[1.7] shadow-xs'
+                                : 'text-th-text px-1 py-1.5 leading-[1.7] min-h-[44px]'
                           }`}
                         >
                           {isUser ? (
@@ -419,7 +508,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       {/* Hover actions */}
                       {!isEditing && m.content && (
                         <div
-                          className={`absolute top-full mt-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 ${
+                          className={`absolute top-full mt-1.5 flex items-center gap-0.5 opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 ease-out ${
                             isUser ? 'right-1' : 'left-1'
                           }`}
                         >
@@ -438,7 +527,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             <ActionButton onClick={() => startEdit(m)} title="Edit">
                               <Pencil className="w-3.5 h-3.5" />
                             </ActionButton>
-                          ) : (
+                          ) : !isCompressed ? (
                             <ActionButton
                               onClick={() => onRegenerate?.(m.id)}
                               title="Regenerate (creates a branch)"
@@ -446,25 +535,37 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                             </ActionButton>
-                          )}
+                          ) : null}
 
                           <ActionButton
-                            onClick={() => onForkBranch?.(m.id)}
+                            onClick={() => openForkDialog(m.id)}
                             title="Fork to new chat"
                             disabled={isLoading}
                           >
                             <GitFork className="w-3.5 h-3.5" />
                           </ActionButton>
 
+                          {!isCompressed && (
+                            <ActionButton
+                              onClick={() => onToggleCheckpoint?.(m.id)}
+                              title={m.isCheckpoint ? 'Remove checkpoint' : 'Save checkpoint'}
+                              disabled={isLoading}
+                            >
+                              <Bookmark
+                                className={`w-3.5 h-3.5 ${m.isCheckpoint ? 'text-sky-400 fill-current' : ''}`}
+                              />
+                            </ActionButton>
+                          )}
+
                           {canSwap && (
-                            <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[#3a3a3a]">
+                            <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-th-border">
                               <ActionButton
                                 onClick={() => onChangeVariant?.(m.id, -1)}
                                 title="Previous branch"
                               >
                                 <ChevronLeft className="w-3.5 h-3.5" />
                               </ActionButton>
-                              <span className="text-[11px] font-mono text-zinc-500 px-0.5 select-none">
+                              <span className="text-[11px] font-mono text-th-muted px-0.5 select-none">
                                 {sibling!.index + 1}/{sibling!.total}
                               </span>
                               <ActionButton
@@ -479,13 +580,27 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       )}
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               })
             )}
 
+            {isCompressing && (
+              <div className="message-enter flex flex-col items-center gap-3 my-3">
+                <div className="flex items-center gap-3 w-full">
+                  <div className="flex-1 h-px bg-amber-500/25" />
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Compressing...
+                  </span>
+                  <div className="flex-1 h-px bg-amber-500/25" />
+                </div>
+              </div>
+            )}
+
             {errorMessage && (
-              <div className="flex items-center gap-2.5 p-3.5 bg-red-950/40 border border-red-900/60 rounded-xl text-red-300 text-xs max-w-xl mx-auto">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+              <div className="flex items-center gap-2.5 p-3.5 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500 text-xs max-w-xl mx-auto">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
                 <span>{errorMessage}</span>
               </div>
             )}
@@ -493,8 +608,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
 
         {/* Bottom Typing Area */}
-        <div className="p-4 border-t border-transparent bg-gradient-to-t from-[#212121] via-[#212121] to-transparent">
-          <div className="w-full max-w-3xl mx-auto relative flex flex-col bg-[#2f2f2f] rounded-2xl border border-[#3f3f3f] shadow-lg focus-within:border-zinc-500 transition-colors">
+        <div className="p-4 bg-th-main">
+          <div className="w-full max-w-3xl mx-auto relative flex flex-col bg-th-surface rounded-2xl border border-th-border shadow-lg focus-within:border-th-border-strong transition-colors">
             <textarea
               ref={textareaRef}
               data-chat-input="true"
@@ -503,10 +618,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               onChange={(e) => onInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Message Quite..."
-              className="w-full bg-transparent text-zinc-100 placeholder-zinc-400 text-sm py-3.5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
+              className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm py-3.5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
             />
 
-            <div className="flex items-center justify-start px-2 pb-2">
+            <div className="flex items-center gap-1 px-2 pb-2 mr-12">
               <ModelSelector
                 groups={groups || []}
                 value={model || ''}
@@ -516,6 +631,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onOpenChange={onModelMenuOpenChange || (() => {})}
                 onAddProvider={onAddProvider}
               />
+              {messages.length === 0 && (
+                <SystemRoleSelector
+                  roles={systemRoles}
+                  value={activeSystemRoleId}
+                  onSelect={onSelectSystemRole || (() => {})}
+                  disabled={isLoading}
+                  open={systemRoleMenuOpen}
+                  onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
+                />
+              )}
             </div>
 
             <div className="absolute right-2.5 bottom-2.5">
@@ -524,19 +649,73 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 disabled={isLoading || !input.trim()}
                 className={`p-2 rounded-xl transition-all ${
                   input.trim() && !isLoading
-                    ? 'bg-white text-black hover:bg-zinc-200 cursor-pointer shadow'
-                    : 'bg-[#404040] text-zinc-500 cursor-not-allowed opacity-60'
+                    ? 'bg-th-cta text-th-cta-text hover:bg-th-cta-hover cursor-pointer shadow'
+                    : 'bg-th-elevated text-th-faint cursor-not-allowed opacity-60'
                 }`}
               >
                 <ArrowUp className="w-4 h-4 stroke-[2.5]" />
               </button>
             </div>
           </div>
-          <p className="text-[11px] text-center text-zinc-500 mt-2 select-none">
+          <p className="text-[11px] text-center text-th-faint mt-2 select-none">
             Quite can make mistakes. Verify important info.
           </p>
         </div>
       </div>
+
+      {/* Fork confirmation dialog — rendered as portal so it floats above everything */}
+      {forkDialog && createPortal(
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 backdrop-blur-[2px]"
+          onPointerDown={(e) => { if (e.target === e.currentTarget) setForkDialog(null); }}
+        >
+          <div className="w-[340px] rounded-2xl border border-th-border bg-th-panel shadow-2xl p-5 flex flex-col gap-4">
+            <div className="flex items-center gap-2.5">
+              <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span className="text-sm font-semibold text-th-text">Fork to new chat</span>
+            </div>
+
+            <p className="text-[11px] text-th-muted leading-relaxed -mt-1">
+              A new conversation will be created from this point. Give it a name or press{' '}
+              <kbd className="px-1 py-0.5 rounded bg-th-surface text-th-text-2 font-mono text-[10px] border border-th-border">Enter</kbd>{' '}
+              to use the default.
+            </p>
+
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[10px] uppercase tracking-wide text-th-faint">Chat name</label>
+              <input
+                ref={forkInputRef}
+                type="text"
+                value={forkName}
+                onChange={(e) => setForkName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { e.preventDefault(); confirmFork(); }
+                  if (e.key === 'Escape') setForkDialog(null);
+                }}
+                placeholder={forkDialog.defaultName}
+                className="w-full bg-th-input border border-th-border rounded-lg px-3 py-2 text-sm text-th-text placeholder:text-th-faint focus:outline-none focus:border-emerald-500/60 transition-colors"
+              />
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setForkDialog(null)}
+                className="px-3 py-1.5 text-[11px] rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmFork}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30 transition-colors cursor-pointer font-medium"
+              >
+                <GitFork className="w-3.5 h-3.5" />
+                {forkName.trim() ? 'Fork' : `Fork as "${forkDialog.defaultName.slice(0, 28)}…"`}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       <BranchDiagram
         isOpen={diagramOpen}
@@ -545,10 +724,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         activePathIds={activePathIds}
         conversationTitle={conversationTitle}
         onSelectBranch={(id) => onSelectBranch?.(id)}
-        onForkToNewChat={(id) => {
-          onForkBranch?.(id);
+        onForkToNewChat={(id, customName) => {
+          onForkBranch?.(id, customName);
           onDiagramOpenChange(false);
         }}
+        onToggleCheckpoint={onToggleCheckpoint}
       />
     </div>
   );

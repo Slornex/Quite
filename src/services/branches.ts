@@ -11,6 +11,69 @@ export function parentKey(m: ChatMessage): string | null {
   return m.parentId ?? null;
 }
 
+export function isCompressionCheckpoint(m: ChatMessage): boolean {
+  return Boolean(m.isCheckpoint && (m.compressedCount ?? 0) > 0);
+}
+
+/**
+ * Rough token estimate (~4 chars per token + per-message overhead) used for
+ * context-budget awareness and optional auto-compression.
+ */
+export function estimateTokens(messages: ChatMessage[]): number {
+  let chars = 0;
+  for (const m of messages) {
+    chars += (m.content?.length ?? 0) + 16;
+  }
+  return Math.ceil(chars / 4);
+}
+
+/**
+ * Slices a linear conversation path so the AI only receives messages from the
+ * latest compression checkpoint onwards, replacing earlier turns with a
+ * standard user/assistant checkpoint pair so the single top-level system
+ * prompt (and prompt-cache prefix) stays intact across all providers.
+ */
+export function buildContextForAI(path: ChatMessage[]): ChatMessage[] {
+  let lastCompressionIdx = -1;
+  const checkpoints: ChatMessage[] = [];
+  for (let i = 0; i < path.length; i++) {
+    if (isCompressionCheckpoint(path[i])) {
+      lastCompressionIdx = i;
+      checkpoints.push(path[i]);
+    }
+  }
+  if (lastCompressionIdx === -1) return path;
+
+  const totalCompressed = checkpoints.reduce(
+    (sum, cp) => sum + (cp.compressedCount ?? 0),
+    0
+  );
+  const combinedSummary =
+    checkpoints.length === 1
+      ? checkpoints[0].content
+      : checkpoints
+          .map(
+            (cp, idx) =>
+              `### Checkpoint ${idx + 1} (${cp.compressedCount} messages)\n${cp.content}`
+          )
+          .join('\n\n');
+
+  const lastCp = checkpoints[checkpoints.length - 1];
+  const summaryUser: ChatMessage = {
+    id: `${lastCp.id}-ctx-u`,
+    role: 'user',
+    content: `[Conversation Checkpoint — summary of ${totalCompressed} earlier messages]:\n\n${combinedSummary}`,
+    timestamp: lastCp.timestamp,
+  };
+  const summaryAck: ChatMessage = {
+    id: `${lastCp.id}-ctx-a`,
+    role: 'assistant',
+    content: 'Understood. I have the context from the checkpoint summary and will continue from here.',
+    timestamp: lastCp.timestamp,
+  };
+  return [summaryUser, summaryAck, ...path.slice(lastCompressionIdx + 1)];
+}
+
 export function getActivePath(
   messages: ChatMessage[],
   leafId?: string | null
@@ -217,8 +280,8 @@ export interface TreeLayout {
   height: number;
 }
 
-export const LEVEL_SPACING = 88;
-export const LEAF_SPACING = 56;
+export const LEVEL_SPACING = 120;
+export const LEAF_SPACING = 80;
 
 /**
  * Tidy vertical tree layout: each level is a row, siblings share a row and

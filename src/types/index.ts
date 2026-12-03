@@ -23,6 +23,12 @@ export interface ChatMessage {
   /** Legacy pre-tree fields, migrated into sibling nodes on load. */
   variants?: string[];
   activeVariant?: number;
+  /** True when this node is a saved checkpoint or compression summary. */
+  isCheckpoint?: boolean;
+  /** Optional label for a manual checkpoint. */
+  checkpointLabel?: string;
+  /** Number of earlier messages summarized into this compression checkpoint. */
+  compressedCount?: number;
 }
 
 export interface Conversation {
@@ -61,19 +67,74 @@ export interface SystemRole {
   isDefault?: boolean;
 }
 
+export type CompressionStyle = 'balanced' | 'concise' | 'detailed' | 'custom';
+
+export interface CompressionSettings {
+  /** Compression scope: whole chat from last checkpoint (default) or keep N recent messages. */
+  mode?: 'from_checkpoint' | 'keep_recent';
+  /** Number of recent messages to keep verbatim after the compression checkpoint. */
+  keepRecentMessages: number;
+  /** Preset style or custom prompt. */
+  style?: CompressionStyle;
+  /** System instructions used when summarizing older messages. */
+  prompt: string;
+  /** Optional endpoint override for compression; uses active chat endpoint if unset. */
+  endpointId?: string;
+  /** Optional model override for compression; uses active chat model if unset. */
+  model?: string;
+  /** Automatically compress when estimated active context exceeds threshold. */
+  autoCompress?: boolean;
+  /** Token threshold for auto-compression (default 16000). */
+  autoCompressThreshold?: number;
+}
+
+export type ThemeId =
+  | 'dark'
+  | 'forest'
+  | 'sky'
+  | 'midnight'
+  | 'ocean'
+  | 'sunset'
+  | 'espresso'
+  | 'nord'
+  | 'sky-light'
+  | 'light';
+
 export interface AppSettings {
   endpoints: EndpointConfig[];
   activeEndpointId?: string;
   systemRoles: SystemRole[];
   defaultSystemRoleId?: string;
-  theme: 'dark' | 'light';
+  theme: ThemeId;
   shortcuts?: ShortcutConfig;
+  compression?: CompressionSettings;
 }
 
 export interface DatabaseSchema {
   conversations: Conversation[];
   settings: AppSettings;
 }
+
+export type UpdaterEvent =
+  | { type: 'checking' }
+  | {
+      type: 'available';
+      version: string;
+      notes: string;
+      releaseUrl?: string;
+      downloadUrl?: string;
+      mode: 'auto' | 'fallback';
+    }
+  | { type: 'not-available'; version: string }
+  | {
+      type: 'progress';
+      percent: number;
+      bytesPerSecond: number;
+      transferred: number;
+      total: number;
+    }
+  | { type: 'downloaded'; version: string; notes: string; mode: 'auto' | 'fallback' }
+  | { type: 'error'; message: string };
 
 declare global {
   interface Window {
@@ -98,6 +159,18 @@ declare global {
           onAbort?: () => void;
         }
       ) => void;
+      setTitleBarTheme?: (payload: {
+        color: string;
+        symbolColor: string;
+        backgroundColor: string;
+      }) => void;
+      updater?: {
+        getVersion: () => Promise<string>;
+        checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
+        downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
+        installUpdate: () => Promise<void>;
+        onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
+      };
       platform?: string;
     };
   }
