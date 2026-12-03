@@ -20,7 +20,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/github/v/release/Slornex/Quite?label=release" alt="Latest release" />
-  <img src="https://img.shields.io/github/license/Slornex/Quite" alt="MIT license" /> MIT
+  <img src="https://img.shields.io/github/license/Slornex/Quite" alt="MIT license" />
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Windows x64" />
 </p>
 
