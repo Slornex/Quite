@@ -75,6 +75,12 @@ For example, you can:
 
 This makes it easier to compare ideas, try different prompts, and explore alternatives while retaining the original context.
 
+### Screenshots
+
+| Chat format & inline branching | Conversation branch map |
+| --- | --- |
+| ![Quite chat format with syntax-highlighted code and inline branch switcher](docs/screenshots/chat-format.png) | ![Quite conversation branch map showing active and alternate branches](docs/screenshots/branch-map.png) |
+
 ## AI providers and models
 
 Quite is designed to work with configurable **OpenAI-compatible chat-completions endpoints**. Add an endpoint in Settings, provide its base URL, configure its available model IDs, and enter an API key if that service requires one.
@@ -156,3 +162,49 @@ git clone https://github.com/Slornex/Quite.git
 cd Quite
 npm ci
 npm run dev
+```
+
+## Development
+
+Common npm scripts from `package.json`:
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Start Vite and Electron in development mode |
+| `npm run build` | Type-check and build the renderer and Electron main process |
+| `npm run preview` | Preview the production Vite build |
+| `npm run pack:win` | Package an unpacked Windows build via `electron-builder` |
+| `npm run dist:win` | Build Windows installers (`.exe` NSIS, `.zip`, `.7z`) |
+
+## Project structure
+
+```text
+Quite/
+├── electron/       # Electron main process, preload, storage, and auto-updater
+├── src/            # React + TypeScript UI components and state
+├── docs/           # Architecture, features, development, and security docs
+├── public/         # Static assets and app icons
+├── scripts/        # Build and release helper scripts
+└── build/          # Installer icons and electron-builder resources
+```
+
+## Documentation
+
+- [Documentation Index](docs/README.md)
+- [Features](docs/features.md)
+- [Architecture](docs/architecture.md)
+- [Development Guide](docs/development.md)
+- [Security](docs/security.md)
+
+## Known limitations
+
+- Prebuilt release installers currently target Windows (x64). On macOS and Linux, run Quite from source with `npm run dev`.
+
+## Contributing and support
+
+- Report bugs or request features in [GitHub Issues](https://github.com/Slornex/Quite/issues).
+- Submit improvements via [Pull Requests](https://github.com/Slornex/Quite/pulls).
+
+## License
+
+Quite is licensed under the [MIT License](LICENSE).
