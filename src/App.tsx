@@ -3,12 +3,14 @@ import { Conversation, AppSettings, ChatMessage, EndpointConfig, ModelGroup } fr
 import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
 import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
+import { applyTheme } from './services/themes';
 import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/ChatArea';
 import { SettingsModal } from './components/SettingsModal';
+import { UpdateModal, AppUpdateState } from './components/UpdateModal';
 import { MarkdownContent } from './components/MarkdownContent';
-import { CheckCircle, X, Sparkles } from 'lucide-react';
+import { CheckCircle, X, Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
 
 /**
  * Coalesce streamed deltas into a single React update per animation frame.
@@ -59,9 +61,9 @@ export default function App() {
     '';
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
 
-  // Apply active theme to <html>
+  // Apply active theme to <html> and native window titlebar
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme || 'dark');
+    applyTheme(settings.theme);
   }, [settings.theme]);
 
   // Open all external http/https links in the user's default browser
@@ -91,38 +93,172 @@ export default function App() {
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
   const [updatedModal, setUpdatedModal] = useState<{ version: string; notes: string } | null>(null);
+  const [appVersion, setAppVersion] = useState<string>('1.1.0');
+  const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
+  const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
 
-  // Show "App Updated" popup if version changed since last launch
+  // Sync app version & subscribe to Electron auto-updater events
   useEffect(() => {
-    const CURRENT_VERSION = '1.1.0';
-    const KEY = 'quite_last_seen_version';
+    let active = true;
+    const updater = window.electronAPI?.updater;
+
+    const initVersion = async () => {
+      const currentVersion = updater ? await updater.getVersion().catch(() => '1.1.0') : '1.1.0';
+      if (!active) return;
+      setAppVersion(currentVersion);
+
+      const KEY = 'quite_last_seen_version';
+      try {
+        const last = localStorage.getItem(KEY);
+        if (!last) {
+          localStorage.setItem(KEY, currentVersion);
+        } else if (last !== currentVersion) {
+          setUpdatedModal({
+            version: currentVersion,
+            notes: 'Quite has been updated with new features, improvements, and bug fixes.',
+          });
+          fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
+            headers: { Accept: 'application/vnd.github+json' },
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((rel) => {
+              const relVer = String(rel?.tag_name || '').replace(/^v/i, '').trim();
+              if (rel?.body && relVer === currentVersion) {
+                setUpdatedModal((prev) =>
+                  prev ? { ...prev, notes: String(rel.body) } : prev
+                );
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    void initVersion();
+
+    if (!updater) return () => { active = false; };
+
+    const unsubscribe = updater.onEvent((event) => {
+      if (event.type === 'checking') {
+        setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
+      } else if (event.type === 'available') {
+        setUpdateState({
+          status: 'available',
+          version: event.version,
+          notes: event.notes,
+          downloadUrl: event.downloadUrl,
+          releaseUrl: event.releaseUrl,
+        });
+        setUpdateModalOpen(true);
+      } else if (event.type === 'not-available') {
+        setUpdateState({ status: 'latest', version: event.version });
+      } else if (event.type === 'progress') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'downloading',
+          progress: {
+            percent: event.percent,
+            bytesPerSecond: event.bytesPerSecond,
+            transferred: event.transferred,
+            total: event.total,
+          },
+        }));
+      } else if (event.type === 'downloaded') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'downloaded',
+          version: event.version,
+          notes: event.notes || prev.notes,
+        }));
+        setUpdateModalOpen(true);
+      } else if (event.type === 'error') {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: event.message,
+        }));
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    if (updateState.status === 'checking' || updateState.status === 'downloading') return;
+    setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
+
+    if (window.electronAPI?.updater) {
+      await window.electronAPI.updater.checkForUpdates(false);
+      return;
+    }
+
+    // Browser preview fallback
     try {
-      const last = localStorage.getItem(KEY);
-      if (!last) {
-        localStorage.setItem(KEY, CURRENT_VERSION);
+      const res = await fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) throw new Error('Failed to check updates');
+      const release = await res.json();
+      const latestTag = String(release?.tag_name || '').replace(/^v/i, '').trim();
+      const pa = latestTag.split('.').map((n: string) => parseInt(n, 10) || 0);
+      const pb = appVersion.split('.').map((n: string) => parseInt(n, 10) || 0);
+      let cmp = 0;
+      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const diff = (pa[i] || 0) - (pb[i] || 0);
+        if (diff !== 0) {
+          cmp = diff;
+          break;
+        }
+      }
+      if (!latestTag || cmp <= 0) {
+        setUpdateState({ status: 'latest', version: appVersion });
         return;
       }
-      if (last !== CURRENT_VERSION) {
-        setUpdatedModal({
-          version: CURRENT_VERSION,
-          notes: 'Quite has been updated with new features, improvements, and bug fixes.',
-        });
-        fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
-          headers: { Accept: 'application/vnd.github+json' },
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((rel) => {
-            if (rel?.body) {
-              setUpdatedModal((prev) =>
-                prev ? { ...prev, notes: String(rel.body) } : prev
-              );
-            }
-          })
-          .catch(() => {});
-      }
-    } catch {
-      // ignore storage errors
+      const exeAsset = Array.isArray(release.assets)
+        ? release.assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'))
+        : null;
+      setUpdateState({
+        status: 'available',
+        version: latestTag,
+        notes: String(release?.body || 'No release notes provided.'),
+        downloadUrl:
+          exeAsset?.browser_download_url ||
+          release?.html_url ||
+          'https://github.com/slornex/Quite/releases/latest',
+      });
+      setUpdateModalOpen(true);
+    } catch (err: any) {
+      setUpdateState({ status: 'error', error: err?.message || 'Failed to check updates.' });
     }
+  }, [updateState.status, appVersion]);
+
+  const handleDownloadUpdate = useCallback(async () => {
+    if (window.electronAPI?.updater) {
+      setUpdateState((prev) => ({
+        ...prev,
+        status: 'downloading',
+        progress: { percent: 0, bytesPerSecond: 0, transferred: 0, total: 0 },
+        error: undefined,
+      }));
+      const res = await window.electronAPI.updater.downloadUpdate();
+      if (res?.openedExternal) {
+        setUpdateModalOpen(false);
+        setUpdateState((prev) => ({ ...prev, status: 'available' }));
+      }
+      return;
+    }
+    if (updateState.downloadUrl) {
+      window.open(updateState.downloadUrl, '_blank', 'noreferrer');
+    }
+  }, [updateState.downloadUrl]);
+
+  const handleInstallUpdate = useCallback(() => {
+    void window.electronAPI?.updater?.installUpdate();
   }, []);
 
   // Initial database load
@@ -990,7 +1126,7 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#212121]">
+    <div className="flex h-screen w-screen overflow-hidden bg-th-main text-th-text">
       <Sidebar
         conversations={conversations}
         activeId={activeId}
@@ -1064,7 +1200,44 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
+        appVersion={appVersion}
+        updateState={updateState}
+        onCheckUpdates={handleCheckForUpdates}
+        onDownloadUpdate={handleDownloadUpdate}
+        onInstallUpdate={handleInstallUpdate}
       />
+
+      <UpdateModal
+        isOpen={updateModalOpen}
+        currentVersion={appVersion}
+        updateState={updateState}
+        onDownload={handleDownloadUpdate}
+        onInstall={handleInstallUpdate}
+        onRetry={handleCheckForUpdates}
+        onClose={() => setUpdateModalOpen(false)}
+      />
+
+      {!updateModalOpen && (updateState.status === 'downloading' || updateState.status === 'downloaded') && (
+        <button
+          type="button"
+          onClick={() => setUpdateModalOpen(true)}
+          className="fixed bottom-4 right-4 z-[75] flex items-center gap-2 px-3.5 py-2 rounded-xl bg-th-panel border border-th-border shadow-lg text-xs text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+        >
+          {updateState.status === 'downloading' ? (
+            <>
+              <RefreshCw className="w-3.5 h-3.5 animate-spin text-th-muted" />
+              <span>
+                Downloading update… {Math.round(updateState.progress?.percent ?? 0)}%
+              </span>
+            </>
+          ) : (
+            <>
+              <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Update ready — Restart to install</span>
+            </>
+          )}
+        </button>
+      )}
 
       {updatedModal && (
         <div
@@ -1077,16 +1250,16 @@ export default function App() {
           }}
         >
           <div
-            className="bg-[#1e1e1e] border border-[#2f2f2f] w-[440px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+            className="bg-th-panel border border-th-border w-[440px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-2.5 mb-2 text-emerald-400">
+            <div className="flex items-center gap-2.5 mb-2 text-emerald-500">
               <Sparkles className="w-4 h-4 shrink-0" />
-              <h3 className="text-sm font-semibold text-white">
+              <h3 className="text-sm font-semibold text-th-text">
                 Quite Updated to v{updatedModal.version}
               </h3>
             </div>
-            <div className="max-h-56 overflow-y-auto pr-1 text-xs text-zinc-300 mb-5">
+            <div className="max-h-56 overflow-y-auto pr-1 text-xs text-th-text-2 mb-5">
               <MarkdownContent content={updatedModal.notes} />
             </div>
             <div className="flex justify-end">
@@ -1098,7 +1271,7 @@ export default function App() {
                   } catch {}
                   setUpdatedModal(null);
                 }}
-                className="px-4 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium cursor-pointer"
+                className="px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
               >
                 OK
               </button>

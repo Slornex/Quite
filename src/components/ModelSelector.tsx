@@ -70,7 +70,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         }}
         disabled={disabled}
         title={hasModels ? 'Select model' : 'Add a provider to start chatting'}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed no-drag max-w-[14rem]"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed no-drag max-w-[14rem]"
       >
         {hasModels ? (
           <>
@@ -88,27 +88,27 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       </button>
 
       {open && hasModels && (
-        <div className="absolute bottom-full mb-2 left-0 w-72 max-w-[80vw] rounded-xl border border-[#3a3a3a] bg-[#242424] shadow-xl z-50 overflow-hidden">
-          <div className="p-2 border-b border-[#3a3a3a]">
+        <div className="absolute bottom-full mb-2 left-0 w-72 max-w-[80vw] rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden">
+          <div className="p-2 border-b border-th-border">
             <input
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search models..."
-              className="w-full bg-[#1a1a1a] text-zinc-100 placeholder-zinc-500 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none border border-[#3a3a3a]"
+              className="w-full bg-th-input text-th-text placeholder:text-th-faint text-xs rounded-lg px-2.5 py-1.5 focus:outline-none border border-th-border focus:border-th-border-strong"
             />
           </div>
           <div className="max-h-64 overflow-y-auto py-1">
             {totalModels === 0 ? (
-              <div className="px-3 py-2 text-xs text-zinc-500 select-none">
+              <div className="px-3 py-2 text-xs text-th-muted select-none">
                 No models yet. Add a provider in Settings.
               </div>
             ) : visibleGroups.length === 0 ? (
-              <div className="px-3 py-3 text-center text-xs text-zinc-500">No models found</div>
+              <div className="px-3 py-3 text-center text-xs text-th-muted">No models found</div>
             ) : (
               visibleGroups.map((g) => (
                 <div key={g.endpointId} className="py-0.5">
-                  <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 select-none">
+                  <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-th-faint select-none">
                     {g.provider}
                   </div>
                   {g.models.map((m, i) => (
@@ -119,8 +119,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
                         onOpenChange(false);
                         setQuery('');
                       }}
-                      className={`w-full text-left px-3 py-2 text-xs font-mono truncate hover:bg-[#2f2f2f] transition-colors cursor-pointer no-drag ${
-                        m.id === value ? 'text-white bg-[#2f2f2f]' : 'text-zinc-300'
+                      className={`w-full text-left px-3 py-2 text-xs font-mono truncate hover:bg-th-surface transition-colors cursor-pointer no-drag ${
+                        m.id === value ? 'text-th-text bg-th-surface font-medium' : 'text-th-text-2'
                       }`}
                     >
                       {m.nickname ? `${m.nickname} — ${m.id}` : m.id}

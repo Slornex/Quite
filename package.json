@@ -14,6 +14,13 @@
   "build": {
     "appId": "com.quite.app",
     "productName": "Quite",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "slornex",
+        "repo": "Quite"
+      }
+    ],
     "directories": {
       "output": "release/windows"
     },
@@ -88,6 +95,7 @@
     "vite-plugin-electron-renderer": "^1.0.0"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lucide-react": "^0.511.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

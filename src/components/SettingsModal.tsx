@@ -1,25 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppSettings, CompressionSettings, CompressionStyle, EndpointConfig, ModelConfig, ShortcutConfig, SystemRole } from '../types';
-import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX, Info, RefreshCw, ExternalLink, AlertTriangle, Minimize2, Palette, Check } from 'lucide-react';
+import { X, Plus, Trash2, Key, Globe, Cpu, Sliders, Keyboard, Pencil, Save, CircleX, Info, RefreshCw, ExternalLink, AlertTriangle, Minimize2, Palette, Check, Download, RotateCcw } from 'lucide-react';
 import { defaultShortcuts, comboFromEvent, displayCombo } from '../services/shortcuts';
 import { normalizeBaseUrl } from '../services/ai';
 import { defaultSettings, defaultCompressionSettings, COMPRESSION_PRESETS, saveDatabase } from '../services/storage';
-import { THEMES } from '../services/themes';
+import { THEMES, applyTheme } from '../services/themes';
 import { MarkdownContent } from './MarkdownContent';
+import { AppUpdateState } from './UpdateModal';
 
-const APP_VERSION = '1.1.0';
 const SLORNEX_DP_CACHE_KEY = 'quite_slornex_dp_cache';
 const SLORNEX_DP_URL = 'https://github.com/slornex.png';
-
-function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] || 0) - (pb[i] || 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
 
 const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: string }[] = [
   { key: 'focusInput', label: 'Focus message box', desc: 'Jump into the message input (press again to leave).' },
@@ -169,29 +159,29 @@ const ShortcutRecorder: React.FC<{
       onClick={onCancel}
     >
       <div
-        className="bg-[#1e1e1e] border border-[#2f2f2f] w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl"
+        className="bg-th-panel border border-th-border w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-sm font-semibold text-white mb-1">{title}</h3>
-        <p className="text-xs text-zinc-400 mb-4">
+        <h3 className="text-sm font-semibold text-th-text mb-1">{title}</h3>
+        <p className="text-xs text-th-muted mb-4">
           Press the new key combination, then confirm. Esc cancels.
         </p>
-        <div className="h-14 rounded-xl border border-dashed border-zinc-600 bg-[#181818] flex items-center justify-center mb-4 px-3">
-          <span className="font-mono text-sm text-zinc-100 text-center truncate">
+        <div className="h-14 rounded-xl border border-dashed border-th-border-strong bg-th-panel flex items-center justify-center mb-4 px-3">
+          <span className="font-mono text-sm text-th-text text-center truncate">
             {combo ? displayCombo(combo) : displayCombo(initialValue)}
           </span>
         </div>
         <div className="flex justify-end gap-2">
           <button
             onClick={onCancel}
-            className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors"
+            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={() => combo && onConfirm(combo)}
             disabled={!combo}
-            className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Confirm
           </button>
@@ -213,15 +203,15 @@ const ConfirmDialog: React.FC<{
     onClick={onCancel}
   >
     <div
-      className="bg-[#1e1e1e] border border-[#2f2f2f] w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl"
+      className="bg-th-panel border border-th-border w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl"
       onClick={(e) => e.stopPropagation()}
     >
-      <h3 className="text-sm font-semibold text-white mb-2">{title}</h3>
-      <p className="text-xs text-zinc-400 leading-relaxed mb-5">{message}</p>
+      <h3 className="text-sm font-semibold text-th-text mb-2">{title}</h3>
+      <p className="text-xs text-th-muted leading-relaxed mb-5">{message}</p>
       <div className="flex justify-end gap-2">
         <button
           onClick={onCancel}
-          className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors"
+          className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors"
         >
           Cancel
         </button>
@@ -241,6 +231,11 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onSave: (newSettings: AppSettings) => void;
+  appVersion: string;
+  updateState: AppUpdateState;
+  onCheckUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -248,6 +243,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onSave,
+  appVersion,
+  updateState,
+  onCheckUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
 }) => {
   const [currentTab, setCurrentTab] = useState<'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'about'>('endpoints');
   const [formData, setFormData] = useState<AppSettings>({
@@ -276,12 +276,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [providerDiscardConfirm, setProviderDiscardConfirm] = useState(false);
   const [systemRoleDiscardConfirm, setSystemRoleDiscardConfirm] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle');
-  const [updateInfo, setUpdateInfo] = useState<{
-    version: string;
-    notes: string;
-    downloadUrl: string;
-  } | null>(null);
   const [clearDataModalOpen, setClearDataModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState('');
   const [slornexDp, setSlornexDp] = useState<string>(() => {
@@ -446,7 +440,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Live-preview selected theme while Settings is open.
   useEffect(() => {
     if (!isOpen) return;
-    document.documentElement.setAttribute('data-theme', formData.theme || 'dark');
+    applyTheme(formData.theme);
   }, [isOpen, formData.theme]);
 
   // Compare the staged form against the live settings so the footer can show
@@ -748,19 +742,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={requestClose}
     >
       <div
-        className="bg-[#1e1e1e] border border-[#2f2f2f] w-[750px] max-w-[90vw] h-[580px] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="bg-th-panel border border-th-border w-[750px] max-w-[90vw] h-[580px] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#2a2a2a] flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-th-border flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Sliders className="w-5 h-5 text-gray-400" />
-            <h2 className="text-base font-medium text-white tracking-wide">Settings</h2>
+            <Sliders className="w-5 h-5 text-th-muted" />
+            <h2 className="text-base font-medium text-th-text tracking-wide">Settings</h2>
           </div>
           <button
             onClick={requestClose}
             title="Close settings"
-            className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors"
+            className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -769,13 +763,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Content body with Tabs */}
         <div className="flex flex-1 overflow-hidden">
           {/* Left Navigation */}
-          <div className="w-48 bg-[#171717] border-r border-[#262626] p-3 flex flex-col gap-1">
+          <div className="w-48 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1">
             <button
               onClick={() => setCurrentTab('endpoints')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
                 currentTab === 'endpoints'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Globe className="w-4 h-4" />
@@ -785,8 +779,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setCurrentTab('system')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
                 currentTab === 'system'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Cpu className="w-4 h-4" />
@@ -796,8 +790,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setCurrentTab('shortcuts')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
                 currentTab === 'shortcuts'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Keyboard className="w-4 h-4" />
@@ -807,8 +801,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setCurrentTab('compression')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
                 currentTab === 'compression'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Minimize2 className="w-4 h-4" />
@@ -818,8 +812,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setCurrentTab('appearance')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
                 currentTab === 'appearance'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Palette className="w-4 h-4" />
@@ -829,8 +823,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setCurrentTab('about')}
               className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left mt-auto ${
                 currentTab === 'about'
-                  ? 'bg-[#282828] text-white shadow-sm'
-                  : 'text-gray-400 hover:text-gray-200 hover:bg-[#202020]'
+                  ? 'bg-th-surface text-th-text shadow-sm'
+                  : 'text-th-muted hover:text-th-text hover:bg-th-surface'
               }`}
             >
               <Info className="w-4 h-4" />
@@ -844,12 +838,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-col gap-5 h-full">
                 {/* Header */}
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[10px] text-zinc-500 font-medium uppercase">
+                  <label className="text-[10px] text-th-faint font-medium uppercase">
                     Providers
                   </label>
                   <button
                     onClick={handleAddEndpoint}
-                    className="flex items-center gap-1 text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                    className="flex items-center gap-1 text-xs text-th-muted hover:text-th-text transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add provider
@@ -860,16 +854,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex-1 flex flex-col min-h-[400px]">
                   {formData.endpoints.length === 0 && (
                     <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-                      <div className="w-10 h-10 rounded-xl bg-zinc-800/50 border border-zinc-700/60 flex items-center justify-center mb-3 text-zinc-400">
+                      <div className="w-10 h-10 rounded-xl bg-th-surface/60 border border-th-border flex items-center justify-center mb-3 text-th-muted">
                         <Plus className="w-5 h-5" />
                       </div>
-                      <p className="text-sm text-zinc-300 mb-1">No providers yet</p>
-                      <p className="text-[11px] text-zinc-500 mb-4">
+                      <p className="text-sm text-th-text-2 mb-1">No providers yet</p>
+                      <p className="text-[11px] text-th-faint mb-4">
                         Click "Add provider" to configure your first AI provider.
                       </p>
                       <button
                         onClick={handleAddEndpoint}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#2e2e2e] hover:bg-[#383838] text-white rounded-lg transition-colors border border-zinc-700/60"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-elevated text-th-text rounded-lg transition-colors border border-th-border"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Add provider
@@ -884,14 +878,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={() => handleOpenEndpoint(ep)}
                           className={`group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer ${
                             activeEndpointEditId === ep.id
-                              ? 'bg-zinc-800/70 border-zinc-600/70 text-white shadow-sm'
-                              : 'bg-[#1b1b1b] border-zinc-800 text-zinc-300 hover:bg-[#262626] hover:border-zinc-700 hover:text-white'
+                              ? 'bg-th-surface/80 border-th-border-strong text-th-text shadow-sm'
+                              : 'bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text'
                           }`}
                         >
                           <span className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
                             activeEndpointEditId === ep.id
                               ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.12)]'
-                              : 'bg-zinc-700 group-hover:bg-zinc-500'
+                              : 'bg-th-elevated group-hover:bg-th-muted'
                           }`} />
                           <span className="truncate flex-1">{ep.name || 'Untitled'}</span>
                         </div>
@@ -906,16 +900,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-col gap-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold text-white mb-1">
+                    <h3 className="text-sm font-semibold text-th-text mb-1">
                       System Roles
                     </h3>
-                    <p className="text-xs text-zinc-400 mb-3">
+                    <p className="text-xs text-th-muted mb-3">
                       Store multiple system prompts and pick the default one used for new chats.
                     </p>
                   </div>
                   <button
                     onClick={handleAddSystemRole}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#2e2e2e] hover:bg-[#383838] text-gray-200 rounded-lg transition-colors border border-zinc-700/60"
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-th-elevated hover:bg-th-elevated text-th-text rounded-lg transition-colors border border-th-border"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Add role
@@ -925,10 +919,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex-1 flex flex-col min-h-[300px]">
                   {formData.systemRoles.length === 0 && (
                     <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-                      <p className="text-xs text-zinc-500 mb-2">No system roles yet.</p>
+                      <p className="text-xs text-th-faint mb-2">No system roles yet.</p>
                       <button
                         onClick={handleAddSystemRole}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-[#2e2e2e] hover:bg-[#383838] text-white rounded-lg transition-colors border border-zinc-700/60"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-elevated text-th-text rounded-lg transition-colors border border-th-border"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         Add role
@@ -953,15 +947,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }}
                             className={`group flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer ${
                               isSelected
-                                ? 'bg-zinc-800/70 border-zinc-600/70 text-white shadow-sm'
-                                : 'bg-[#1b1b1b] border-zinc-800 text-zinc-300 hover:bg-[#262626] hover:border-zinc-700 hover:text-white'
+                                ? 'bg-th-surface/80 border-th-border-strong text-th-text shadow-sm'
+                                : 'bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text'
                             }`}
                           >
                             <div className="flex items-center gap-3">
                               <span className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
                                 isSelected
                                   ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.12)]'
-                                  : 'bg-zinc-700 group-hover:bg-zinc-500'
+                                  : 'bg-th-elevated group-hover:bg-th-muted'
                               }`} />
                               <div>
                                 <span className="truncate block">{role.name}</span>
@@ -995,8 +989,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="flex flex-col gap-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold text-white mb-1">Keyboard Shortcuts</h3>
-                    <p className="text-xs text-zinc-400">
+                    <h3 className="text-sm font-semibold text-th-text mb-1">Keyboard Shortcuts</h3>
+                    <p className="text-xs text-th-muted">
                       Click a key badge to record a new combination.
                     </p>
                   </div>
@@ -1011,15 +1005,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {SHORTCUT_FIELDS.map((field) => (
                   <div
                     key={field.key}
-                    className="flex items-center justify-between bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3"
+                    className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3"
                   >
                     <div>
-                      <p className="text-sm text-zinc-200 font-medium">{field.label}</p>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">{field.desc}</p>
+                      <p className="text-sm text-th-text font-medium">{field.label}</p>
+                      <p className="text-[11px] text-th-faint mt-0.5">{field.desc}</p>
                     </div>
                     <button
                       onClick={() => setRecording(field.key)}
-                      className="px-3 py-2 rounded-lg text-xs font-mono border border-zinc-700 text-zinc-200 bg-[#242424] hover:border-zinc-500 transition-colors min-w-[7rem] text-center"
+                      className="px-3 py-2 rounded-lg text-xs font-mono border border-th-border text-th-text bg-th-surface hover:border-th-border-strong transition-colors min-w-[7rem] text-center"
                     >
                       {displayCombo(
                         formData.shortcuts?.[field.key] ?? defaultShortcuts[field.key]
@@ -1028,9 +1022,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 ))}
 
-                <div className="p-3 bg-zinc-900/40 rounded-xl border border-zinc-800/80 flex items-start gap-3">
+                <div className="p-3 bg-th-sidebar/60 rounded-xl border border-th-border flex items-start gap-3">
                   <Keyboard className="w-5 h-5 text-emerald-400 mt-0.5 shrink-0" />
-                  <p className="text-xs text-zinc-400 leading-relaxed">
+                  <p className="text-xs text-th-muted leading-relaxed">
                     Shortcuts are saved with your settings. The focus-message shortcut toggles the
                     message box in and out; the model-selector shortcut opens the picker.
                   </p>
@@ -1041,17 +1035,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {currentTab === 'compression' && (
               <div className="flex flex-col gap-5">
                 <div>
-                  <h3 className="text-sm font-semibold text-white mb-1">Context Compression</h3>
-                  <p className="text-xs text-zinc-400">
+                  <h3 className="text-sm font-semibold text-th-text mb-1">Context Compression</h3>
+                  <p className="text-xs text-th-muted">
                     Configure how older messages are summarized into a checkpoint when you click Compress in the app bar.
                   </p>
                 </div>
 
                 {/* Compression scope */}
-                <div className="flex flex-col gap-2.5 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                <div className="flex flex-col gap-2.5 bg-th-panel border border-th-border rounded-xl px-4 py-3">
                   <div>
-                    <p className="text-sm text-zinc-200 font-medium">Compression scope</p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                    <p className="text-sm text-th-text font-medium">Compression scope</p>
+                    <p className="text-[11px] text-th-faint mt-0.5">
                       Choose which messages are included when you click Compress.
                     </p>
                   </div>
@@ -1081,24 +1075,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                             active
                               ? 'border-emerald-500/60 bg-emerald-500/10'
-                              : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                              : 'border-th-border bg-th-panel hover:border-th-border'
                           }`}
                         >
                           <span
                             className={`mt-0.5 w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${
-                              active ? 'border-emerald-400' : 'border-zinc-600'
+                              active ? 'border-emerald-400' : 'border-th-border-strong'
                             }`}
                           >
                             {active && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
                           </span>
                           <div className="flex-1">
-                            <p className="text-xs font-medium text-zinc-100">
+                            <p className="text-xs font-medium text-th-text">
                               {opt.title}
                               {'badge' in opt && opt.badge && (
                                 <span className="text-[10px] text-emerald-400 font-normal ml-1">{opt.badge}</span>
                               )}
                             </p>
-                            <p className="text-[11px] text-zinc-400 mt-0.5">{opt.desc}</p>
+                            <p className="text-[11px] text-th-muted mt-0.5">{opt.desc}</p>
                           </div>
                         </button>
                       );
@@ -1106,8 +1100,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {formData.compression?.mode === 'keep_recent' && (
-                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 gap-4">
-                      <p className="text-xs text-zinc-300">Messages to keep verbatim</p>
+                    <div className="flex items-center justify-between pt-2 border-t border-th-border gap-4">
+                      <p className="text-xs text-th-text-2">Messages to keep verbatim</p>
                       <input
                         type="number"
                         min={0}
@@ -1117,18 +1111,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           const val = Math.max(0, Math.min(50, parseInt(e.target.value, 10) || 0));
                           updateCompression({ keepRecentMessages: val });
                         }}
-                        className="w-20 bg-[#242424] border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 text-center font-mono focus:outline-none focus:border-emerald-500/60"
+                        className="w-20 bg-th-surface border border-th-border rounded-lg px-3 py-1.5 text-sm text-th-text text-center font-mono focus:outline-none focus:border-emerald-500/60"
                       />
                     </div>
                   )}
                 </div>
 
                 {/* Auto-compress */}
-                <div className="flex flex-col gap-2.5 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                <div className="flex flex-col gap-2.5 bg-th-panel border border-th-border rounded-xl px-4 py-3">
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-sm text-zinc-200 font-medium">Auto-compress</p>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-sm text-th-text font-medium">Auto-compress</p>
+                      <p className="text-[11px] text-th-faint mt-0.5">
                         Automatically compress when active context exceeds a token threshold.
                       </p>
                     </div>
@@ -1140,7 +1134,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         updateCompression({ autoCompress: !formData.compression?.autoCompress })
                       }
                       className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
-                        formData.compression?.autoCompress ? 'bg-emerald-500' : 'bg-zinc-700'
+                        formData.compression?.autoCompress ? 'bg-emerald-500' : 'bg-th-elevated'
                       }`}
                     >
                       <span
@@ -1152,8 +1146,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {formData.compression?.autoCompress && (
-                    <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80 gap-4">
-                      <p className="text-xs text-zinc-300">Token threshold (approx.)</p>
+                    <div className="flex items-center justify-between pt-2 border-t border-th-border gap-4">
+                      <p className="text-xs text-th-text-2">Token threshold (approx.)</p>
                       <input
                         type="number"
                         min={2000}
@@ -1164,17 +1158,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           const val = Math.max(2000, Math.min(200000, parseInt(e.target.value, 10) || 16000));
                           updateCompression({ autoCompressThreshold: val });
                         }}
-                        className="w-28 bg-[#242424] border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-100 text-center font-mono focus:outline-none focus:border-emerald-500/60"
+                        className="w-28 bg-th-surface border border-th-border rounded-lg px-3 py-1.5 text-sm text-th-text text-center font-mono focus:outline-none focus:border-emerald-500/60"
                       />
                     </div>
                   )}
                 </div>
 
                 {/* Summary style */}
-                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                <div className="flex flex-col gap-2 bg-th-panel border border-th-border rounded-xl px-4 py-3">
                   <div>
-                    <p className="text-sm text-zinc-200 font-medium">Summary style</p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                    <p className="text-sm text-th-text font-medium">Summary style</p>
+                    <p className="text-[11px] text-th-faint mt-0.5">
                       Pick a standard compaction format or write your own custom prompt below.
                     </p>
                   </div>
@@ -1190,11 +1184,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                             active
                               ? 'border-emerald-500/60 bg-emerald-500/10'
-                              : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                              : 'border-th-border bg-th-panel hover:border-th-border'
                           }`}
                         >
-                          <p className="text-xs font-medium text-zinc-100">{preset.label}</p>
-                          <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">{preset.desc}</p>
+                          <p className="text-xs font-medium text-th-text">{preset.label}</p>
+                          <p className="text-[10px] text-th-muted mt-0.5 leading-snug">{preset.desc}</p>
                         </button>
                       );
                     })}
@@ -1204,11 +1198,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                         formData.compression?.style === 'custom'
                           ? 'border-emerald-500/60 bg-emerald-500/10'
-                          : 'border-zinc-800 bg-[#1e1e1e] hover:border-zinc-700'
+                          : 'border-th-border bg-th-panel hover:border-th-border'
                       }`}
                     >
-                      <p className="text-xs font-medium text-zinc-100">Custom</p>
-                      <p className="text-[10px] text-zinc-400 mt-0.5 leading-snug">
+                      <p className="text-xs font-medium text-th-text">Custom</p>
+                      <p className="text-[10px] text-th-muted mt-0.5 leading-snug">
                         Edit the prompt directly for your own compaction format.
                       </p>
                     </button>
@@ -1216,10 +1210,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Compression model */}
-                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                <div className="flex flex-col gap-2 bg-th-panel border border-th-border rounded-xl px-4 py-3">
                   <div>
-                    <p className="text-sm text-zinc-200 font-medium">Compression model</p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">
+                    <p className="text-sm text-th-text font-medium">Compression model</p>
+                    <p className="text-[11px] text-th-faint mt-0.5">
                       Choose a dedicated model for summarizing, or use the active conversation&apos;s model.
                     </p>
                   </div>
@@ -1241,7 +1235,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         });
                       }
                     }}
-                    className="w-full bg-[#242424] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-100 focus:outline-none focus:border-emerald-500/60"
+                    className="w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text focus:outline-none focus:border-emerald-500/60"
                   >
                     <option value="">Use active chat model (default)</option>
                     {formData.endpoints
@@ -1259,11 +1253,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {/* Compression prompt */}
-                <div className="flex flex-col gap-2 bg-[#181818] border border-zinc-800 rounded-xl px-4 py-3">
+                <div className="flex flex-col gap-2 bg-th-panel border border-th-border rounded-xl px-4 py-3">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm text-zinc-200 font-medium">Compression prompt</p>
-                      <p className="text-[11px] text-zinc-500 mt-0.5">
+                      <p className="text-sm text-th-text font-medium">Compression prompt</p>
+                      <p className="text-[11px] text-th-faint mt-0.5">
                         Instructions sent to the model when creating a compression checkpoint.
                       </p>
                     </div>
@@ -1275,7 +1269,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           prompt: defaultCompressionSettings.prompt,
                         })
                       }
-                      className="px-2.5 py-1 text-[11px] rounded-lg border border-zinc-700 text-zinc-300 hover:text-white hover:bg-[#2a2a2a] transition-colors cursor-pointer"
+                      className="px-2.5 py-1 text-[11px] rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
                     >
                       Reset default
                     </button>
@@ -1286,13 +1280,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) =>
                       updateCompression({ style: 'custom', prompt: e.target.value })
                     }
-                    className="w-full bg-[#242424] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-zinc-200 leading-relaxed resize-y focus:outline-none focus:border-emerald-500/60"
+                    className="w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text leading-relaxed resize-y focus:outline-none focus:border-emerald-500/60"
                   />
                 </div>
 
-                <div className="p-3 bg-zinc-900/40 rounded-xl border border-zinc-800/80 flex items-start gap-3">
+                <div className="p-3 bg-th-sidebar/60 rounded-xl border border-th-border flex items-start gap-3">
                   <Minimize2 className="w-5 h-5 text-amber-400 mt-0.5 shrink-0" />
-                  <p className="text-xs text-zinc-400 leading-relaxed">
+                  <p className="text-xs text-th-muted leading-relaxed">
                     Compressing creates a checkpoint node in your conversation tree. Full history remains accessible in the chat and map, while future replies only send the checkpoint summary and recent messages to the model.
                   </p>
                 </div>
@@ -1302,15 +1296,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {currentTab === 'appearance' && (
               <div className="flex flex-col gap-5">
                 <div>
-                  <h3 className="text-sm font-semibold text-white mb-1">Appearance</h3>
-                  <p className="text-xs text-zinc-400">
+                  <h3 className="text-sm font-semibold text-th-text mb-1">Appearance</h3>
+                  <p className="text-xs text-th-muted">
                     Choose a modern theme for your workspace. Changes preview immediately.
                   </p>
                 </div>
 
                 {(['dark', 'light'] as const).map((mode) => (
                   <div key={mode} className="flex flex-col gap-2.5">
-                    <label className="text-[10px] text-zinc-500 font-medium uppercase tracking-wider">
+                    <label className="text-[10px] text-th-faint font-medium uppercase tracking-wider">
                       {mode === 'dark' ? 'Dark Themes' : 'Light Themes'}
                     </label>
                     <div className="grid grid-cols-2 gap-3">
@@ -1328,8 +1322,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                             className={`group flex flex-col gap-2.5 p-3 rounded-xl border text-left transition-all cursor-pointer ${
                               active
-                                ? 'border-emerald-500/70 bg-[#242424] ring-1 ring-emerald-500/30'
-                                : 'border-zinc-800 bg-[#181818] hover:border-zinc-700'
+                                ? 'border-emerald-500/70 bg-th-surface ring-1 ring-emerald-500/30'
+                                : 'border-th-border bg-th-panel hover:border-th-border'
                             }`}
                           >
                             {/* Mini UI swatch preview */}
@@ -1372,8 +1366,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <p className="text-xs font-semibold text-zinc-100 truncate">{t.name}</p>
-                                <p className="text-[10px] text-zinc-400 truncate mt-0.5">{t.description}</p>
+                                <p className="text-xs font-semibold text-th-text truncate">{t.name}</p>
+                                <p className="text-[10px] text-th-muted truncate mt-0.5">{t.description}</p>
                               </div>
                               {active && (
                                 <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
@@ -1393,138 +1387,170 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {currentTab === 'about' && (
               <div className="space-y-5">
                 {/* App Info Card */}
-                <div className="bg-[#181818] border border-zinc-800 rounded-2xl p-5 flex items-start justify-between gap-4">
+                <div className="bg-th-panel border border-th-border rounded-2xl p-5 flex items-start justify-between gap-4">
                   <div className="flex items-start gap-4">
                     <img
                       src="./logo.svg"
                       alt="Quite"
-                      className="w-12 h-12 rounded-xl border border-zinc-700/60 bg-[#222] p-1.5 shrink-0"
+                      className="w-12 h-12 rounded-xl border border-th-border bg-th-surface p-1.5 shrink-0"
                     />
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-base font-semibold text-white">Quite</h3>
-                        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 border border-zinc-700">
-                          v1.1.0
+                        <h3 className="text-base font-semibold text-th-text">Quite</h3>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-th-surface text-th-text-2 border border-th-border">
+                          v{appVersion}
                         </span>
                       </div>
-                      <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+                      <p className="text-xs text-th-muted mt-1.5 leading-relaxed">
                         A quiet, local-first AI chat desktop application with branching conversations, custom system roles, and multi-provider support.
                       </p>
-                      <div className="flex items-center gap-2.5 mt-3">
+                      <div className="flex items-center gap-2.5 mt-3 flex-wrap">
                         <a
                           href="https://github.com/slornex/Quite"
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-[#2e2e2e] border border-zinc-700/60 text-xs text-zinc-200 transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           GitHub Repository
                         </a>
                         <button
                           type="button"
-                          onClick={async () => {
-                            if (updateStatus === 'checking') return;
-                            setUpdateStatus('checking');
-                            try {
-                              const res = await fetch(
-                                'https://api.github.com/repos/slornex/Quite/releases/latest',
-                                { headers: { Accept: 'application/vnd.github+json' } }
-                              );
-                              if (!res.ok) throw new Error('Failed to check updates');
-                              const release = await res.json();
-                              const latestTag = String(release?.tag_name || '').trim();
-                              if (!latestTag || compareSemver(latestTag, APP_VERSION) <= 0) {
-                                setUpdateInfo(null);
-                                setUpdateStatus('latest');
-                                return;
-                              }
-                              const exeAsset = Array.isArray(release.assets)
-                                ? release.assets.find((a: any) =>
-                                    String(a?.name || '').toLowerCase().endsWith('.exe')
-                                  )
-                                : null;
-                              setUpdateInfo({
-                                version: latestTag,
-                                notes: String(release?.body || 'No release notes provided.'),
-                                downloadUrl:
-                                  exeAsset?.browser_download_url ||
-                                  release?.html_url ||
-                                  'https://github.com/slornex/Quite/releases/latest',
-                              });
-                              setUpdateStatus('available');
-                            } catch {
-                              setUpdateStatus('error');
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#242424] hover:bg-[#2e2e2e] border border-zinc-700/60 text-xs text-zinc-200 transition-colors cursor-pointer"
+                          onClick={
+                            updateState.status === 'downloaded'
+                              ? onInstallUpdate
+                              : updateState.status === 'available'
+                                ? onDownloadUpdate
+                                : onCheckUpdates
+                          }
+                          disabled={updateState.status === 'checking' || updateState.status === 'downloading'}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated disabled:opacity-70 border border-th-border text-xs text-th-text transition-colors cursor-pointer"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
-                          {updateStatus === 'checking'
+                          {updateState.status === 'downloaded' ? (
+                            <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : updateState.status === 'available' ? (
+                            <Download className="w-3.5 h-3.5 text-emerald-500" />
+                          ) : (
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                updateState.status === 'checking' || updateState.status === 'downloading'
+                                  ? 'animate-spin'
+                                  : ''
+                              }`}
+                            />
+                          )}
+                          {updateState.status === 'checking'
                             ? 'Checking…'
-                            : updateStatus === 'latest'
-                              ? `Up to date (v${APP_VERSION})`
-                              : updateStatus === 'available'
-                                ? `Update available (${updateInfo?.version})`
-                                : updateStatus === 'error'
-                                  ? 'Check failed — Retry'
-                                  : 'Check for updates'}
+                            : updateState.status === 'downloading'
+                              ? `Downloading… ${Math.round(updateState.progress?.percent ?? 0)}%`
+                              : updateState.status === 'downloaded'
+                                ? 'Restart & Install'
+                                : updateState.status === 'latest'
+                                  ? `Up to date (v${appVersion})`
+                                  : updateState.status === 'available'
+                                    ? `Download v${updateState.version?.replace(/^v/i, '')}`
+                                    : updateState.status === 'error'
+                                      ? 'Check failed — Retry'
+                                      : 'Check for updates'}
                         </button>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Update Available & What's New Card */}
-                {updateStatus === 'available' && updateInfo && (
-                  <div className="bg-emerald-950/15 border border-emerald-800/40 rounded-2xl p-5 space-y-3">
+                {/* Update Available / Downloading / Ready Card */}
+                {(updateState.status === 'available' ||
+                  updateState.status === 'downloading' ||
+                  updateState.status === 'downloaded') && (
+                  <div className="bg-th-panel border border-emerald-500/35 rounded-2xl p-5 space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <h4 className="text-sm font-semibold text-emerald-300">
-                          New Update Available ({updateInfo.version})
+                        <h4 className="text-sm font-semibold text-emerald-500">
+                          {updateState.status === 'downloaded'
+                            ? `Update Ready (v${updateState.version?.replace(/^v/i, '')})`
+                            : updateState.status === 'downloading'
+                              ? `Downloading v${updateState.version?.replace(/^v/i, '')}…`
+                              : `New Update Available (v${updateState.version?.replace(/^v/i, '')})`}
                         </h4>
-                        <p className="text-xs text-zinc-400 mt-0.5">
-                          You are currently on v{APP_VERSION}.
+                        <p className="text-xs text-th-muted mt-0.5">
+                          You are currently on v{appVersion}.
                         </p>
                       </div>
-                      <a
-                        href={updateInfo.downloadUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition-colors shrink-0"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Download Update
-                      </a>
+                      {updateState.status === 'available' && (
+                        <button
+                          type="button"
+                          onClick={onDownloadUpdate}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download Update
+                        </button>
+                      )}
+                      {updateState.status === 'downloaded' && (
+                        <button
+                          type="button"
+                          onClick={onInstallUpdate}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Restart &amp; Install
+                        </button>
+                      )}
                     </div>
-                    <div className="border-t border-emerald-900/40 pt-3">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block mb-2">
-                        What&apos;s New
-                      </span>
-                      <div className="max-h-48 overflow-y-auto pr-1 text-xs text-zinc-300">
-                        <MarkdownContent content={updateInfo.notes} />
+
+                    {updateState.status === 'downloading' && (
+                      <div className="space-y-1.5">
+                        <div className="h-2 w-full rounded-full bg-th-surface border border-th-border overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-500 transition-all duration-150 rounded-full"
+                            style={{
+                              width: `${Math.max(0, Math.min(100, updateState.progress?.percent ?? 0))}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[11px] font-mono text-th-muted">
+                          <span>{Math.round(updateState.progress?.percent ?? 0)}%</span>
+                          {updateState.progress?.total ? (
+                            <span>
+                              {(updateState.progress.transferred / (1024 * 1024)).toFixed(1)} MB /{' '}
+                              {(updateState.progress.total / (1024 * 1024)).toFixed(1)} MB
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
+                    )}
+
+                    {updateState.notes && (
+                      <div className="border-t border-th-border pt-3">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-th-muted block mb-2">
+                          What&apos;s New
+                        </span>
+                        <div className="max-h-48 overflow-y-auto pr-1 text-xs text-th-text-2">
+                          <MarkdownContent content={updateState.notes} />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Developer Card */}
-                <div className="bg-[#181818] border border-zinc-800 rounded-2xl p-5 flex items-center gap-4">
+                <div className="bg-th-panel border border-th-border rounded-2xl p-5 flex items-center gap-4">
                   <img
                     src={slornexDp}
                     alt="Slornex"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).style.display = 'none';
                     }}
-                    className="w-12 h-12 rounded-full border border-zinc-700 object-cover shrink-0 bg-zinc-800"
+                    className="w-12 h-12 rounded-full border border-th-border object-cover shrink-0 bg-th-surface"
                   />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-semibold text-white">Slornex</h4>
-                      <span className="text-[10px] uppercase tracking-wider text-zinc-400 bg-zinc-800/80 px-2 py-0.5 rounded">
+                      <h4 className="text-sm font-semibold text-th-text">Slornex</h4>
+                      <span className="text-[10px] uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded">
                         Developer
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                    <p className="text-xs text-th-muted mt-1 leading-relaxed">
                       Creator &amp; maintainer of Quite. Building fast, private, local-first AI tools.
                     </p>
                   </div>
@@ -1534,7 +1560,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="bg-red-950/15 border border-red-900/40 rounded-2xl p-5 flex items-center justify-between gap-4">
                   <div>
                     <h4 className="text-sm font-semibold text-red-300">Clear App Data</h4>
-                    <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                    <p className="text-xs text-th-muted mt-1 leading-relaxed">
                       Permanently delete all conversations, providers, API keys, system roles, and shortcuts.
                     </p>
                   </div>
@@ -1608,13 +1634,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={requestCloseProviderEditor}
           >
             <div
-              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[820px] max-w-[92vw] max-h-[88vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+              className="bg-th-panel border border-th-border w-[820px] max-w-[92vw] max-h-[88vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-6 py-4 border-b border-[#2a2a2a] flex items-center justify-between">
+              <div className="px-6 py-4 border-b border-th-border flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Sliders className="w-5 h-5 text-gray-400" />
-                  <h2 className="text-base font-medium text-white tracking-wide">
+                  <Sliders className="w-5 h-5 text-th-muted" />
+                  <h2 className="text-base font-medium text-th-text tracking-wide">
                     {newEndpointId ? 'Add Provider' : 'Edit Provider'}
                   </h2>
                 </div>
@@ -1636,7 +1662,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                   <button
                     onClick={requestCloseProviderEditor}
-                    className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                    className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1649,7 +1675,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {/* Left Column: Provider Details */}
                     <div className="space-y-4">
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        <label className="text-xs font-semibold uppercase tracking-wider text-th-muted">
                           Provider Details
                         </label>
                         <select
@@ -1659,7 +1685,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             if (id) handleApplyTemplate(id);
                             setTemplateId(id);
                           }}
-                          className="bg-[#242424] border border-zinc-700/60 rounded-lg px-2.5 py-1 text-xs text-zinc-200 focus:outline-none focus:border-zinc-500 cursor-pointer"
+                          className="bg-th-surface border border-th-border rounded-lg px-2.5 py-1 text-xs text-th-text focus:outline-none focus:border-th-border-strong cursor-pointer"
                         >
                           <option value="">Use template…</option>
                           {PROVIDER_TEMPLATES.map((t) => (
@@ -1670,9 +1696,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </select>
                       </div>
 
-                      <div className="space-y-4 bg-[#181818] p-4 rounded-xl border border-zinc-800">
+                      <div className="space-y-4 bg-th-panel p-4 rounded-xl border border-th-border">
                         <div>
-                          <label className="block text-xs text-zinc-400 mb-1">
+                          <label className="block text-xs text-th-muted mb-1">
                             Provider Name
                           </label>
                           <input
@@ -1682,16 +1708,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               handleEndpointChange('name', e.target.value)
                             }
                             placeholder="e.g. OpenAI / Groq / Local Ollama"
-                            className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500"
+                            className="w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-border-strong"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-xs text-zinc-400 mb-1">
+                          <label className="block text-xs text-th-muted mb-1">
                             Base URL
                           </label>
                           <div className="relative flex items-center">
-                            <Globe className="w-4 h-4 text-zinc-500 absolute left-3" />
+                            <Globe className="w-4 h-4 text-th-faint absolute left-3" />
                             <input
                               type="text"
                               value={providerDraft.baseUrl}
@@ -1699,20 +1725,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 handleEndpointChange('baseUrl', e.target.value)
                               }
                               placeholder="https://api.openai.com/v1"
-                              className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500"
+                              className="w-full bg-th-surface border border-th-border rounded-lg pl-9 pr-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-border-strong"
                             />
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
-                            Any OpenAI-compatible API. Plain <span className="font-mono text-zinc-400">http://</span> is fine for local servers (e.g. <span className="font-mono text-zinc-400">http://localhost:11434/v1</span>).
+                          <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
+                            Any OpenAI-compatible API. Plain <span className="font-mono text-th-muted">http://</span> is fine for local servers (e.g. <span className="font-mono text-th-muted">http://localhost:11434/v1</span>).
                           </p>
                         </div>
 
                         <div>
-                          <label className="block text-xs text-zinc-400 mb-1">
+                          <label className="block text-xs text-th-muted mb-1">
                             API Key
                           </label>
                           <div className="relative flex items-center">
-                            <Key className="w-4 h-4 text-zinc-500 absolute left-3" />
+                            <Key className="w-4 h-4 text-th-faint absolute left-3" />
                             <input
                               type="password"
                               value={providerDraft.apiKey}
@@ -1720,11 +1746,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 handleEndpointChange('apiKey', e.target.value)
                               }
                               placeholder="sk-... (or none)"
-                              className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg pl-9 pr-3 py-2 text-sm text-white focus:outline-none focus:border-zinc-500 font-mono"
+                              className="w-full bg-th-surface border border-th-border rounded-lg pl-9 pr-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-border-strong font-mono"
                             />
                           </div>
-                          <p className="text-[11px] text-zinc-500 mt-1.5 leading-relaxed">
-                            Stored locally. Leave empty or type <span className="font-mono text-zinc-400">none</span> for local endpoints.
+                          <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
+                            Stored locally. Leave empty or type <span className="font-mono text-th-muted">none</span> for local endpoints.
                           </p>
                         </div>
                       </div>
@@ -1733,15 +1759,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {/* Right Column: Models Management */}
                     <div className="space-y-4 flex flex-col h-full">
                       <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        <label className="text-xs font-semibold uppercase tracking-wider text-th-muted">
                           Models ({providerDraft.models.length})
                         </label>
-                        <span className="text-[11px] text-zinc-500">
+                        <span className="text-[11px] text-th-faint">
                           Press Enter to add
                         </span>
                       </div>
 
-                      <div className="bg-[#181818] p-4 rounded-xl border border-zinc-800 space-y-3">
+                      <div className="bg-th-panel p-4 rounded-xl border border-th-border space-y-3">
                         <div className="space-y-2">
                           <input
                             type="text"
@@ -1754,7 +1780,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               }
                             }}
                             placeholder="Model ID (e.g. gpt-4o)"
-                            className="w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
+                            className="w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text focus:outline-none focus:border-th-border-strong font-mono"
                           />
                           <div className="flex items-center gap-2">
                             <input
@@ -1768,12 +1794,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 }
                               }}
                               placeholder="Nickname (optional)"
-                              className="flex-1 bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono"
+                              className="flex-1 bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text focus:outline-none focus:border-th-border-strong font-mono"
                             />
                             <button
                               onClick={handleAddModel}
                               disabled={!newModelId.trim()}
-                              className="px-4 py-2 bg-[#2e2e2e] hover:bg-[#3a3a3a] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-white rounded-lg transition-colors cursor-pointer shrink-0"
+                              className="px-4 py-2 bg-th-elevated hover:bg-th-elevated disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-th-text rounded-lg transition-colors cursor-pointer shrink-0"
                             >
                               Add Model
                             </button>
@@ -1786,7 +1812,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             return (
                               <div
                                 key={`${m.id}:${index}`}
-                                className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#242424] border border-zinc-700/60"
+                                className="flex items-center justify-between px-3 py-2 rounded-lg bg-th-surface border border-th-border"
                               >
                                 {isEditing ? (
                                   <div className="flex items-center gap-1.5 w-full">
@@ -1820,7 +1846,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       }}
                                       placeholder="Model ID"
                                       autoFocus
-                                      className="flex-1 min-w-0 bg-[#1a1a1a] border border-zinc-600 rounded px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-400"
+                                      className="flex-1 min-w-0 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
                                     />
                                     <input
                                       type="text"
@@ -1848,7 +1874,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                         }
                                       }}
                                       placeholder="Nickname"
-                                      className="w-28 bg-[#1a1a1a] border border-zinc-600 rounded px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-zinc-400"
+                                      className="w-28 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
                                     />
                                     <button
                                       onClick={() => setEditingModelId(null)}
@@ -1863,15 +1889,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     <div className="min-w-0 flex-1 pr-2">
                                       {m.nickname ? (
                                         <div className="flex flex-col">
-                                          <span className="text-xs font-medium text-zinc-100 truncate">
+                                          <span className="text-xs font-medium text-th-text truncate">
                                             {m.nickname}
                                           </span>
-                                          <span className="text-[11px] font-mono text-zinc-400 truncate">
+                                          <span className="text-[11px] font-mono text-th-muted truncate">
                                             {m.id}
                                           </span>
                                         </div>
                                       ) : (
-                                        <span className="text-xs font-mono text-zinc-200 truncate block">
+                                        <span className="text-xs font-mono text-th-text truncate block">
                                           {m.id}
                                         </span>
                                       )}
@@ -1879,7 +1905,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     <div className="flex items-center gap-1 shrink-0">
                                       <button
                                         onClick={() => handleEditModel(m.id)}
-                                        className="p-1.5 text-zinc-400 hover:text-zinc-100 rounded hover:bg-zinc-700/50 transition-colors cursor-pointer"
+                                        className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-elevated/60 transition-colors cursor-pointer"
                                         title="Edit model"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
@@ -1898,7 +1924,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             );
                           })}
                           {providerDraft.models.length === 0 && (
-                            <p className="px-3 py-6 text-center text-xs text-zinc-500">
+                            <p className="px-3 py-6 text-center text-xs text-th-faint">
                               No models added yet. Add a model ID above.
                             </p>
                           )}
@@ -1909,21 +1935,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ) : null}
               </div>
 
-              <div className="px-6 py-4 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
-                <span className="text-[11px] text-zinc-500 select-none">
+              <div className="px-6 py-4 border-t border-th-border bg-th-sidebar flex items-center justify-between gap-3">
+                <span className="text-[11px] text-th-faint select-none">
                   Changes apply when you save the provider.
                 </span>
                 <div className="flex items-center gap-3">
                   <button
                     onClick={requestCloseProviderEditor}
-                    className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+                    className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleSaveProvider}
                     disabled={!canSaveProvider}
-                    className="px-4 py-2 text-xs font-medium bg-white text-black hover:bg-zinc-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-4 py-2 text-xs font-medium bg-th-cta text-th-cta-text hover:bg-th-cta-hover rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     Save provider
                   </button>
@@ -1940,11 +1966,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={() => setProviderDiscardConfirm(false)}
           >
             <div
-              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              className="bg-th-panel border border-th-border w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
               onClick={(e) => e.stopPropagation()}
             >
-              <h3 className="text-sm font-semibold text-white mb-2">Unsaved changes</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed mb-5">
+              <h3 className="text-sm font-semibold text-th-text mb-2">Unsaved changes</h3>
+              <p className="text-xs text-th-muted leading-relaxed mb-5">
                 You have unsaved changes to this provider. Do you want to save them before closing?
               </p>
               <div className="flex justify-end gap-2">
@@ -1958,7 +1984,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setProviderDiscardConfirm(false)}
-                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
                 >
                   Back
                 </button>
@@ -1969,7 +1995,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     handleSaveProvider();
                   }}
                   disabled={!canSaveProvider}
-                  className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Save
                 </button>
@@ -1985,19 +2011,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={requestCloseSystemRoleEditor}
           >
             <div
-              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[560px] max-w-[85vw] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+              className="bg-th-panel border border-th-border w-[560px] max-w-[85vw] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-6 py-4 border-b border-[#2a2a2a] flex items-center justify-between">
+              <div className="px-6 py-4 border-b border-th-border flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <Cpu className="w-5 h-5 text-gray-400" />
-                  <h2 className="text-base font-medium text-white tracking-wide">
+                  <Cpu className="w-5 h-5 text-th-muted" />
+                  <h2 className="text-base font-medium text-th-text tracking-wide">
                     {isBuiltInDefaultRole ? 'Default System Role' : 'Edit System Role'}
                   </h2>
                 </div>
                 <button
                   onClick={requestCloseSystemRoleEditor}
-                  className="p-1 rounded-lg text-gray-400 hover:text-white hover:bg-[#2c2c2c] transition-colors cursor-pointer"
+                  className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2006,7 +2032,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="px-6 py-6 overflow-y-auto flex-1">
                 <div className="space-y-5">
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1">
+                    <label className="block text-xs text-th-muted mb-1">
                       Role Name
                     </label>
                     <input
@@ -2017,13 +2043,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }}
                       readOnly={isBuiltInDefaultRole}
                       placeholder="e.g. Coding Assistant"
-                      className={`w-full bg-[#242424] border border-zinc-700/60 rounded-lg px-3 py-2 text-sm text-white focus:outline-none ${
-                        isBuiltInDefaultRole ? 'opacity-75 cursor-default' : 'focus:border-zinc-500'
+                      className={`w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none ${
+                        isBuiltInDefaultRole ? 'opacity-75 cursor-default' : 'focus:border-th-border-strong'
                       }`}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-zinc-400 mb-1">
+                    <label className="block text-xs text-th-muted mb-1">
                       System Prompt
                     </label>
                     <textarea
@@ -2034,8 +2060,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       }}
                       readOnly={isBuiltInDefaultRole}
                       placeholder="You are a helpful assistant..."
-                      className={`w-full bg-[#181818] border border-zinc-800 rounded-xl p-3.5 text-sm text-zinc-200 focus:outline-none resize-none leading-relaxed font-sans ${
-                        isBuiltInDefaultRole ? 'opacity-85 cursor-default' : 'focus:border-zinc-600'
+                      className={`w-full bg-th-panel border border-th-border rounded-xl p-3.5 text-sm text-th-text focus:outline-none resize-none leading-relaxed font-sans ${
+                        isBuiltInDefaultRole ? 'opacity-85 cursor-default' : 'focus:border-th-border-strong'
                       }`}
                     />
                   </div>
@@ -2043,7 +2069,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {!isBuiltInDefaultRole && (
-                <div className="px-6 py-4 border-t border-[#2a2a2a] bg-[#171717] flex items-center justify-between gap-3">
+                <div className="px-6 py-4 border-t border-th-border bg-th-sidebar flex items-center justify-between gap-3">
                   <button
                     onClick={() => {
                       handleDeleteSystemRole();
@@ -2064,7 +2090,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="flex items-center gap-3">
                     <button
                       onClick={requestCloseSystemRoleEditor}
-                      className="px-4 py-2 text-xs font-medium text-zinc-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+                      className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -2076,7 +2102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         setOpenSystemRoleEditor(false);
                       }}
                       disabled={!editSystemRoleName.trim()}
-                      className="px-4 py-2 text-xs font-medium bg-white text-black hover:bg-zinc-200 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      className="px-4 py-2 text-xs font-medium bg-th-cta text-th-cta-text hover:bg-th-cta-hover rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                     >
                       Save role
                     </button>
@@ -2094,11 +2120,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={() => setSystemRoleDiscardConfirm(false)}
           >
             <div
-              className="bg-[#1e1e1e] border border-[#2f2f2f] w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              className="bg-th-panel border border-th-border w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
               onClick={(e) => e.stopPropagation()}
             >
-              <h3 className="text-sm font-semibold text-white mb-2">Unsaved changes</h3>
-              <p className="text-xs text-zinc-400 leading-relaxed mb-5">
+              <h3 className="text-sm font-semibold text-th-text mb-2">Unsaved changes</h3>
+              <p className="text-xs text-th-muted leading-relaxed mb-5">
                 You have unsaved changes to this system role. Do you want to save them before closing?
               </p>
               <div className="flex justify-end gap-2">
@@ -2112,7 +2138,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSystemRoleDiscardConfirm(false)}
-                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
                 >
                   Back
                 </button>
@@ -2126,7 +2152,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setOpenSystemRoleEditor(false);
                   }}
                   disabled={!editSystemRoleName.trim()}
-                  className="px-3 py-1.5 text-xs rounded-lg bg-white text-black hover:bg-zinc-200 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Save
                 </button>
@@ -2141,17 +2167,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onClick={() => setClearDataModalOpen(false)}
           >
             <div
-              className="bg-[#1e1e1e] border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+              className="bg-th-panel border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-2.5 mb-2 text-red-400">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <h3 className="text-sm font-semibold text-white">Clear All App Data?</h3>
+                <h3 className="text-sm font-semibold text-th-text">Clear All App Data?</h3>
               </div>
-              <p className="text-xs text-zinc-400 leading-relaxed mb-4">
+              <p className="text-xs text-th-muted leading-relaxed mb-4">
                 This will permanently erase all your chats, providers, API keys, system roles, and custom shortcuts. This action cannot be undone.
               </p>
-              <label className="block text-xs text-zinc-300 mb-1.5">
+              <label className="block text-xs text-th-text-2 mb-1.5">
                 Type <span className="font-mono font-semibold text-red-400">yes</span> to confirm:
               </label>
               <input
@@ -2160,13 +2186,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setClearConfirmText(e.target.value)}
                 placeholder="yes"
                 autoFocus
-                className="w-full bg-[#141414] border border-zinc-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 mb-5 font-mono"
+                className="w-full bg-th-code border border-th-border rounded-lg px-3 py-2 text-xs text-th-text focus:outline-none focus:border-red-500 mb-5 font-mono"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setClearDataModalOpen(false)}
-                  className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#333333] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>

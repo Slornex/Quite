@@ -50,13 +50,16 @@ Quite is in active development. The first public release is available, and some 
 - **Branching conversations** — edit or regenerate a message to explore another direction while keeping the previous branch.
 - **Branch navigation** — move between sibling responses and choose which conversation path is active.
 - **Branch tree visualization** — inspect how a conversation has branched instead of treating the chat as one flat timeline.
+- **Conversation compression & checkpoints** — summarize long conversations into a checkpoint (Concise, Balanced, Detailed, or Custom presets) and incrementally compress only new messages after the last checkpoint.
+- **10 built-in Appearance themes** — 8 dark and 2 light themes (`Obsidian`, `Midnight`, `Nordic`, `Emerald`, `Rose`, `Amber`, `Slate`, `Void`, `Paper`, `Daylight`) with live color tokens and native Windows titlebar synchronization.
+- **Automatic in-app updates** — silent startup update check, release notes popup, live download progress bar, and one-click Restart & Install.
 - **Multiple AI endpoints** — configure and switch between different OpenAI-compatible API endpoints.
 - **Model selection** — configure the models exposed by each endpoint.
 - **Custom system roles** — create reusable instructions and choose the behavior you want for a conversation.
 - **Local conversation history** — conversations and application settings are persisted on your device.
 - **Streaming responses** — compatible endpoints can stream generated response text into the chat.
 - **Keyboard shortcuts** — use configurable shortcuts for common application actions.
-- **Desktop-first interface** — a focused Electron application with a dark interface.
+- **Desktop-first interface** — a focused Electron application with smooth message animations and theme-aware Markdown/syntax highlighting.
 
 ## Conversation branching
 
@@ -135,7 +138,7 @@ The current release workflow builds Windows x64 packages:
 
 The installer allows you to choose an installation directory and creates Start Menu and desktop shortcuts.
 
-> **Updates:** Automatic in-app updates are not available yet. Until an updater is implemented, check the Releases page and install a newer release manually.
+> **Updates:** Quite v1.1.0 includes automatic in-app updates via GitHub Releases. The app checks for updates on launch (or manually in **Settings → About**), displays release notes with a live download progress bar, and lets you restart to install.
 
 ## Getting started
 

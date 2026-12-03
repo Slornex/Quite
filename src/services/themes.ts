@@ -21,10 +21,10 @@ export const THEMES: ThemeOption[] = [
     description: 'Classic neutral charcoal dark theme.',
     mode: 'dark',
     preview: {
-      bg: '#212121',
-      sidebar: '#171717',
-      surface: '#2a2a2a',
-      userBubble: '#374151',
+      bg: '#1c1c1e',
+      sidebar: '#141416',
+      surface: '#262629',
+      userBubble: '#2b3648',
       accent: '#10b981',
     },
   },
@@ -37,7 +37,7 @@ export const THEMES: ThemeOption[] = [
       bg: '#101915',
       sidebar: '#0a110e',
       surface: '#192821',
-      userBubble: '#1c3b2e',
+      userBubble: '#1c3d2f',
       accent: '#10b981',
     },
   },
@@ -60,11 +60,11 @@ export const THEMES: ThemeOption[] = [
     description: 'Rich indigo-violet with soft lavender glow.',
     mode: 'dark',
     preview: {
-      bg: '#12121c',
-      sidebar: '#0b0b12',
-      surface: '#1c1c2b',
+      bg: '#13131f',
+      sidebar: '#0c0c15',
+      surface: '#1e1e30',
       userBubble: '#312e81',
-      accent: '#8b5cf6',
+      accent: '#a78bfa',
     },
   },
   {
@@ -77,7 +77,7 @@ export const THEMES: ThemeOption[] = [
       sidebar: '#081014',
       surface: '#15272e',
       userBubble: '#155e75',
-      accent: '#06b6d4',
+      accent: '#22d3ee',
     },
   },
   {
@@ -115,7 +115,7 @@ export const THEMES: ThemeOption[] = [
       bg: '#2e3440',
       sidebar: '#242933',
       surface: '#3b4252',
-      userBubble: '#4c566a',
+      userBubble: '#434c5e',
       accent: '#88c0d0',
     },
   },
@@ -126,10 +126,10 @@ export const THEMES: ThemeOption[] = [
     mode: 'light',
     preview: {
       bg: '#f4f8fc',
-      sidebar: '#e7eff8',
+      sidebar: '#e8f0f8',
       surface: '#ffffff',
       userBubble: '#0284c7',
-      accent: '#0ea5e9',
+      accent: '#0284c7',
     },
   },
   {
@@ -139,10 +139,27 @@ export const THEMES: ThemeOption[] = [
     mode: 'light',
     preview: {
       bg: '#fafafa',
-      sidebar: '#f1f1f3',
+      sidebar: '#f1f1f4',
       surface: '#ffffff',
       userBubble: '#18181b',
-      accent: '#10b981',
+      accent: '#059669',
     },
   },
 ];
+
+export function applyTheme(themeId?: ThemeId) {
+  const id = themeId || 'dark';
+  const root = document.documentElement;
+  root.setAttribute('data-theme', id);
+
+  if (window.electronAPI?.setTitleBarTheme) {
+    const styles = getComputedStyle(root);
+    const mainBg = styles.getPropertyValue('--th-main').trim() || '#1c1c1e';
+    const symbolColor = styles.getPropertyValue('--th-text-muted').trim() || '#a1a1aa';
+    window.electronAPI.setTitleBarTheme({
+      color: '#00000000',
+      symbolColor,
+      backgroundColor: mainBg,
+    });
+  }
+}

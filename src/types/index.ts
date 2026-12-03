@@ -115,6 +115,27 @@ export interface DatabaseSchema {
   settings: AppSettings;
 }
 
+export type UpdaterEvent =
+  | { type: 'checking' }
+  | {
+      type: 'available';
+      version: string;
+      notes: string;
+      releaseUrl?: string;
+      downloadUrl?: string;
+      mode: 'auto' | 'fallback';
+    }
+  | { type: 'not-available'; version: string }
+  | {
+      type: 'progress';
+      percent: number;
+      bytesPerSecond: number;
+      transferred: number;
+      total: number;
+    }
+  | { type: 'downloaded'; version: string; notes: string; mode: 'auto' | 'fallback' }
+  | { type: 'error'; message: string };
+
 declare global {
   interface Window {
     electronAPI?: {
@@ -138,6 +159,18 @@ declare global {
           onAbort?: () => void;
         }
       ) => void;
+      setTitleBarTheme?: (payload: {
+        color: string;
+        symbolColor: string;
+        backgroundColor: string;
+      }) => void;
+      updater?: {
+        getVersion: () => Promise<string>;
+        checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
+        downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
+        installUpdate: () => Promise<void>;
+        onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
+      };
       platform?: string;
     };
   }

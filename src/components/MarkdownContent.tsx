@@ -252,11 +252,11 @@ function highlightMarkdownCode(code: string): React.ReactNode[] {
 
     // Headings # ## ###
     if (/^#{1,6}\s/.test(line)) {
-      node = <span className="text-sky-400 font-semibold">{line}</span>;
+      node = <span className="font-semibold" style={{ color: 'var(--syn-function)' }}>{line}</span>;
     }
     // Blockquotes >
     else if (/^\s*>\s?/.test(line)) {
-      node = <span className="text-zinc-500 italic">{line}</span>;
+      node = <span className="italic" style={{ color: 'var(--syn-comment)' }}>{line}</span>;
     }
     // Lists - * + 1.
     else if (/^\s*([-*+]|\d+\.)\s/.test(line)) {
@@ -264,20 +264,20 @@ function highlightMarkdownCode(code: string): React.ReactNode[] {
       if (match) {
         node = (
           <>
-            <span className="text-amber-400 font-semibold">{match[1]} </span>
-            <span className="text-zinc-200">{match[2]}</span>
+            <span className="font-semibold" style={{ color: 'var(--syn-number)' }}>{match[1]} </span>
+            <span style={{ color: 'var(--syn-plain)' }}>{match[2]}</span>
           </>
         );
       } else {
-        node = <span className="text-zinc-200">{line}</span>;
+        node = <span style={{ color: 'var(--syn-plain)' }}>{line}</span>;
       }
     }
     // Fenced markers ```
     else if (/^\s*```/.test(line)) {
-      node = <span className="text-purple-400 font-mono font-medium">{line}</span>;
+      node = <span className="font-mono font-medium" style={{ color: 'var(--syn-keyword)' }}>{line}</span>;
     } else {
       // Inline styles within md lines (backticks, bold, links)
-      node = <span className="text-zinc-300">{line}</span>;
+      node = <span style={{ color: 'var(--syn-plain)' }}>{line}</span>;
     }
 
     renderedLines.push(
@@ -292,29 +292,32 @@ function highlightMarkdownCode(code: string): React.ReactNode[] {
 }
 
 function renderTokens(tokens: Token[]): React.ReactNode[] {
-  const COLOR_MAP: Record<TokenType, string> = {
-    keyword: 'text-purple-400 font-medium',
-    string: 'text-emerald-300',
-    comment: 'text-zinc-500 italic',
-    number: 'text-amber-300',
-    boolean: 'text-amber-400 font-medium',
-    function: 'text-sky-400',
-    tag: 'text-rose-400 font-medium',
-    attr: 'text-amber-300',
-    property: 'text-sky-300',
-    punctuation: 'text-zinc-400',
-    heading: 'text-sky-400 font-semibold',
-    bold: 'text-zinc-100 font-bold',
-    italic: 'text-zinc-300 italic',
-    code: 'text-emerald-300 font-mono',
-    plain: 'text-zinc-200',
+  const STYLE_MAP: Record<TokenType, { color: string; className?: string }> = {
+    keyword: { color: 'var(--syn-keyword)', className: 'font-medium' },
+    string: { color: 'var(--syn-string)' },
+    comment: { color: 'var(--syn-comment)', className: 'italic' },
+    number: { color: 'var(--syn-number)' },
+    boolean: { color: 'var(--syn-boolean)', className: 'font-medium' },
+    function: { color: 'var(--syn-function)' },
+    tag: { color: 'var(--syn-tag)', className: 'font-medium' },
+    attr: { color: 'var(--syn-attr)' },
+    property: { color: 'var(--syn-prop)' },
+    punctuation: { color: 'var(--syn-punct)' },
+    heading: { color: 'var(--syn-function)', className: 'font-semibold' },
+    bold: { color: 'var(--th-text-primary)', className: 'font-bold' },
+    italic: { color: 'var(--th-text-secondary)', className: 'italic' },
+    code: { color: 'var(--syn-string)', className: 'font-mono' },
+    plain: { color: 'var(--syn-plain)' },
   };
 
-  return tokens.map((token, idx) => (
-    <span key={idx} className={COLOR_MAP[token.type] || 'text-zinc-200'}>
-      {token.value}
-    </span>
-  ));
+  return tokens.map((token, idx) => {
+    const cfg = STYLE_MAP[token.type] || STYLE_MAP.plain;
+    return (
+      <span key={idx} className={cfg.className} style={{ color: cfg.color }}>
+        {token.value}
+      </span>
+    );
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -348,7 +351,7 @@ function parseInline(text: string, keyBase: string): React.ReactNode[] {
         out.push(
           <code
             key={`${keyBase}-c${k++}`}
-            className="font-mono text-[0.85em] bg-[#1d1d20] text-emerald-300/90 px-1.5 py-0.5 rounded-md border border-[#35353d] select-text shadow-xs"
+            className="font-mono text-[0.85em] bg-th-code-inline text-th-code-inline-text px-1.5 py-0.5 rounded-md border border-th-border select-text shadow-xs"
           >
             {text.slice(i + ticks, closeIdx)}
           </code>
@@ -368,7 +371,7 @@ function parseInline(text: string, keyBase: string): React.ReactNode[] {
       if (closeIdx !== -1 && closeIdx > i + 3) {
         flush();
         out.push(
-          <strong key={`${keyBase}-se${k++}`} className="font-semibold italic text-zinc-100">
+          <strong key={`${keyBase}-se${k++}`} className="font-semibold italic text-th-text">
             {parseInline(text.slice(i + 3, closeIdx), `${keyBase}-se${k}`)}
           </strong>
         );
@@ -385,7 +388,7 @@ function parseInline(text: string, keyBase: string): React.ReactNode[] {
       if (boundaryOk && closeIdx !== -1 && closeIdx > i + 2) {
         flush();
         out.push(
-          <strong key={`${keyBase}-s${k++}`} className="font-semibold text-zinc-100 tracking-tight">
+          <strong key={`${keyBase}-s${k++}`} className="font-semibold text-th-text tracking-tight">
             {parseInline(text.slice(i + 2, closeIdx), `${keyBase}-s${k}`)}
           </strong>
         );
@@ -403,7 +406,7 @@ function parseInline(text: string, keyBase: string): React.ReactNode[] {
       if (closeIdx !== -1 && closeIdx > i + 2) {
         flush();
         out.push(
-          <del key={`${keyBase}-d${k++}`} className="text-zinc-500 line-through decoration-zinc-500/70">
+          <del key={`${keyBase}-d${k++}`} className="text-th-faint line-through decoration-th-faint/70">
             {parseInline(text.slice(i + 2, closeIdx), `${keyBase}-d${k}`)}
           </del>
         );
@@ -519,25 +522,25 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
   }, [code, lang]);
 
   return (
-    <div className="group relative my-3 rounded-lg border border-[#2b2b2f] bg-[#141416] overflow-hidden shadow-xs transition-all">
+    <div className="group relative my-3 rounded-lg border border-th-border bg-th-code overflow-hidden shadow-xs transition-all">
       {/* Code Header Bar - Small & Aesthetic */}
-      <div className="flex items-center justify-between px-3 py-1 bg-[#1a1a1d] border-b border-[#26262a] select-none text-[11px]">
-        <div className="flex items-center gap-2 text-zinc-400">
-          <FileCode className="w-3 h-3 text-zinc-500" />
-          <span className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-400 font-medium">
+      <div className="flex items-center justify-between px-3 py-1 bg-th-code-header border-b border-th-border-subtle select-none text-[11px]">
+        <div className="flex items-center gap-2 text-th-muted">
+          <FileCode className="w-3 h-3 text-th-faint" />
+          <span className="font-mono text-[10.5px] uppercase tracking-wider text-th-muted font-medium">
             {lang || (closed ? 'code' : 'generating…')}
           </span>
 
           {/* Raw / Preview switcher for Markdown blocks */}
           {isMarkdown && (
-            <div className="flex items-center ml-1.5 p-0.5 rounded-md bg-[#242429] border border-[#303036] text-[10px]">
+            <div className="flex items-center ml-1.5 p-0.5 rounded-md bg-th-surface border border-th-border text-[10px]">
               <button
                 type="button"
                 onClick={() => setViewMode('raw')}
                 className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
                   viewMode === 'raw'
-                    ? 'bg-[#373740] text-zinc-100 font-medium'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-th-elevated text-th-text font-medium'
+                    : 'text-th-muted hover:text-th-text'
                 }`}
                 title="View raw markdown"
               >
@@ -549,8 +552,8 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
                 onClick={() => setViewMode('preview')}
                 className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
                   viewMode === 'preview'
-                    ? 'bg-[#373740] text-zinc-100 font-medium'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-th-elevated text-th-text font-medium'
+                    : 'text-th-muted hover:text-th-text'
                 }`}
                 title="Preview rendered markdown"
               >
@@ -565,10 +568,10 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
           onClick={handleCopy}
           title={copied ? 'Copied' : 'Copy code'}
           aria-label="Copy code to clipboard"
-          className="p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#26262b] transition-all cursor-pointer"
+          className="p-1 rounded text-th-muted hover:text-th-text hover:bg-th-elevated transition-all cursor-pointer"
         >
           {copied ? (
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
+            <Check className="w-3.5 h-3.5 text-emerald-500" />
           ) : (
             <Copy className="w-3.5 h-3.5" />
           )}
@@ -577,11 +580,11 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
 
       {/* Code Content or Rendered Preview */}
       {isMarkdown && viewMode === 'preview' ? (
-        <div className="p-3.5 text-xs text-zinc-200 bg-[#121214] border-t border-[#1f1f23]">
+        <div className="p-3.5 text-xs text-th-text-2 bg-th-code border-t border-th-border-subtle">
           {renderBlocks(code)}
         </div>
       ) : (
-        <pre className="overflow-x-auto p-3 text-xs font-mono leading-relaxed bg-[#121214] selection:bg-zinc-700">
+        <pre className="overflow-x-auto p-3 text-xs font-mono leading-relaxed bg-th-code">
           <code>{highlighted}</code>
         </pre>
       )}
@@ -590,12 +593,12 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
 };
 
 const HEADING_SIZES: Record<number, { size: string; border: boolean }> = {
-  1: { size: 'text-lg font-bold text-zinc-50 pb-1.5 border-b border-[#2e2e34]', border: true },
-  2: { size: 'text-base font-semibold text-zinc-100 pb-1 border-b border-[#2a2a30]', border: true },
-  3: { size: 'text-sm font-semibold text-zinc-100', border: false },
-  4: { size: 'text-xs font-semibold uppercase tracking-wider text-zinc-300', border: false },
-  5: { size: 'text-xs font-medium text-zinc-300', border: false },
-  6: { size: 'text-xs font-medium text-zinc-400', border: false },
+  1: { size: 'text-lg font-bold text-th-text pb-1.5 border-b border-th-border', border: true },
+  2: { size: 'text-base font-semibold text-th-text pb-1 border-b border-th-border-subtle', border: true },
+  3: { size: 'text-sm font-semibold text-th-text', border: false },
+  4: { size: 'text-xs font-semibold uppercase tracking-wider text-th-text-2', border: false },
+  5: { size: 'text-xs font-medium text-th-text-2', border: false },
+  6: { size: 'text-xs font-medium text-th-muted', border: false },
 };
 
 const Heading: React.FC<{ level: number; children: React.ReactNode }> = ({ level, children }) => {
@@ -616,25 +619,25 @@ const splitRow = (row: string): string[] => {
 };
 
 const Table: React.FC<{ header: string[]; rows: string[][] }> = ({ header, rows }) => (
-  <div className="my-3.5 overflow-x-auto rounded-xl border border-[#333338] bg-[#161618] shadow-sm">
+  <div className="my-3.5 overflow-x-auto rounded-xl border border-th-border bg-th-code shadow-sm">
     <table className="w-full text-xs border-collapse">
-      <thead className="bg-[#1f1f23]">
+      <thead className="bg-th-code-header">
         <tr>
           {header.map((cell, idx) => (
             <th
               key={idx}
-              className="border-b border-[#333338] px-3.5 py-2.5 text-left font-semibold text-zinc-200 tracking-wide"
+              className="border-b border-th-border px-3.5 py-2.5 text-left font-semibold text-th-text tracking-wide"
             >
               {parseInline(cell, `th${idx}`)}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody className="divide-y divide-[#26262b]">
+      <tbody className="divide-y divide-th-border-subtle">
         {rows.map((row, ri) => (
-          <tr key={ri} className="hover:bg-[#1c1c20] transition-colors">
+          <tr key={ri} className="hover:bg-th-surface/60 transition-colors">
             {header.map((_, ci) => (
-              <td key={ci} className="px-3.5 py-2 align-top text-zinc-300">
+              <td key={ci} className="px-3.5 py-2 align-top text-th-text-2">
                 {parseInline(row[ci] ?? '', `td${ri}-${ci}`)}
               </td>
             ))}
@@ -652,28 +655,28 @@ const Callout: React.FC<{ type: 'tip' | 'note' | 'warning' | 'caution' | 'import
 }) => {
   const configs = {
     tip: {
-      border: 'border-emerald-500/30 bg-emerald-950/20 text-emerald-200',
-      icon: <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />,
+      border: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500',
+      icon: <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />,
       title: 'Tip',
     },
     note: {
-      border: 'border-blue-500/30 bg-blue-950/20 text-blue-200',
-      icon: <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />,
+      border: 'border-blue-500/30 bg-blue-500/10 text-blue-500',
+      icon: <Info className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />,
       title: 'Note',
     },
     warning: {
-      border: 'border-amber-500/30 bg-amber-950/20 text-amber-200',
-      icon: <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />,
+      border: 'border-amber-500/30 bg-amber-500/10 text-amber-500',
+      icon: <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />,
       title: 'Warning',
     },
     caution: {
-      border: 'border-red-500/30 bg-red-950/20 text-red-200',
-      icon: <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />,
+      border: 'border-red-500/30 bg-red-500/10 text-red-500',
+      icon: <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />,
       title: 'Caution',
     },
     important: {
-      border: 'border-purple-500/30 bg-purple-950/20 text-purple-200',
-      icon: <AlertCircle className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />,
+      border: 'border-purple-500/30 bg-purple-500/10 text-purple-500',
+      icon: <AlertCircle className="w-4 h-4 text-purple-500 shrink-0 mt-0.5" />,
       title: 'Important',
     },
   };
@@ -687,7 +690,7 @@ const Callout: React.FC<{ type: 'tip' | 'note' | 'warning' | 'caution' | 'import
         <span className="font-semibold uppercase tracking-wider text-[10px] block mb-0.5 opacity-90">
           {cfg.title}
         </span>
-        <div className="text-zinc-300 leading-relaxed">{children}</div>
+        <div className="text-th-text-2 leading-relaxed">{children}</div>
       </div>
     </div>
   );
@@ -753,7 +756,7 @@ function renderBlocks(src: string): React.ReactNode[] {
 
     // Horizontal rule
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
-      blocks.push(<hr key={`b${key++}`} className="my-4 border-[#333338]" />);
+      blocks.push(<hr key={`b${key++}`} className="my-4 border-th-border" />);
       i++;
       continue;
     }
@@ -807,7 +810,7 @@ function renderBlocks(src: string): React.ReactNode[] {
       blocks.push(
         <blockquote
           key={`b${key++}`}
-          className="my-3 border-l-2 border-zinc-500 pl-3.5 text-zinc-300 italic bg-[#1a1a1d]/40 rounded-r-xl py-1.5 pr-3 leading-relaxed"
+          className="my-3 border-l-2 border-th-border-strong pl-3.5 text-th-text-2 italic bg-th-surface/50 rounded-r-xl py-1.5 pr-3 leading-relaxed"
         >
           {renderBlocks(quoteLines.join('\n'))}
         </blockquote>
@@ -834,16 +837,16 @@ function renderBlocks(src: string): React.ReactNode[] {
       blocks.push(
         <ul key={`b${key++}`} className="my-2.5 ml-1 space-y-1.5">
           {items.map((item, idx) => (
-            <li key={idx} className="flex items-start gap-2 text-zinc-200 pl-0.5 leading-relaxed">
+            <li key={idx} className="flex items-start gap-2 text-th-text pl-0.5 leading-relaxed">
               {item.task ? (
                 <input
                   type="checkbox"
                   checked={item.task.checked}
                   readOnly
-                  className="mt-1 w-3.5 h-3.5 rounded border-[#444] bg-[#222] accent-zinc-200 cursor-default"
+                  className="mt-1 w-3.5 h-3.5 rounded border-th-border-strong bg-th-input cursor-default"
                 />
               ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 shrink-0 mt-2" />
+                <span className="w-1.5 h-1.5 rounded-full bg-th-muted shrink-0 mt-2" />
               )}
               <div className="flex-1 min-w-0">
                 {parseInline(item.text, `li${key}-${idx}`)}
@@ -868,8 +871,8 @@ function renderBlocks(src: string): React.ReactNode[] {
       blocks.push(
         <ol key={`b${key++}`} className="my-2.5 ml-1 space-y-1.5">
           {items.map((item, idx) => (
-            <li key={idx} className="flex items-start gap-2.5 text-zinc-200 pl-0.5 leading-relaxed">
-              <span className="text-zinc-400 font-mono text-xs font-semibold shrink-0 mt-0.5 min-w-[1.2rem]">
+            <li key={idx} className="flex items-start gap-2.5 text-th-text pl-0.5 leading-relaxed">
+              <span className="text-th-muted font-mono text-xs font-semibold shrink-0 mt-0.5 min-w-[1.2rem]">
                 {item.num}.
               </span>
               <div className="flex-1 min-w-0">
@@ -891,7 +894,7 @@ function renderBlocks(src: string): React.ReactNode[] {
     }
     const paraKey = key++;
     blocks.push(
-      <p key={`b${paraKey}`} className="my-2 leading-relaxed first:mt-0 last:mb-0 text-zinc-200">
+      <p key={`b${paraKey}`} className="my-2 leading-relaxed first:mt-0 last:mb-0 text-th-text">
         {para.map((ln, idx) => (
           <React.Fragment key={idx}>
             {idx > 0 && <br />}

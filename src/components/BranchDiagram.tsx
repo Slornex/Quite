@@ -305,7 +305,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       }}
     >
       <div
-        className="relative flex flex-col w-[min(1080px,94vw)] h-[min(720px,88vh)] rounded-2xl border border-[#3a3a3a] bg-[#1b1b1b] shadow-2xl overflow-hidden window-enter"
+        className="relative flex flex-col w-[min(1080px,94vw)] h-[min(720px,88vh)] rounded-2xl border border-th-border bg-th-panel shadow-2xl overflow-hidden window-enter"
         style={{ transform: `translate(${pos.x}px, ${pos.y}px)` }}
       >
         {/* Window header (drag handle) */}
@@ -314,14 +314,14 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           onPointerMove={onHeaderMove}
           onPointerUp={onHeaderUp}
           onPointerCancel={onHeaderUp}
-          className="h-11 px-4 flex items-center gap-3 border-b border-[#2f2f2f] bg-[#1f1f1f] cursor-grab active:cursor-grabbing select-none shrink-0"
+          className="h-11 px-4 flex items-center gap-3 border-b border-th-border-subtle bg-th-sidebar cursor-grab active:cursor-grabbing select-none shrink-0"
         >
-          <GitFork className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-xs font-semibold text-zinc-200 shrink-0">
+          <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
+          <span className="text-xs font-semibold text-th-text shrink-0">
             Conversation map
           </span>
           {conversationTitle && (
-            <span className="text-[11px] text-zinc-500 truncate min-w-0">
+            <span className="text-[11px] text-th-muted truncate min-w-0">
               {conversationTitle}
             </span>
           )}
@@ -334,18 +334,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               onClick={() => zoomBy(0.8)}
               title="Zoom out"
               aria-label="Zoom out"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="w-11 text-center text-[10px] font-mono text-zinc-500 tabular-nums select-none">
+            <span className="w-11 text-center text-[10px] font-mono text-th-muted tabular-nums select-none">
               {Math.round(view.k * 100)}%
             </span>
             <button
               onClick={() => zoomBy(1.25)}
               title="Zoom in"
               aria-label="Zoom in"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
@@ -353,16 +353,16 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               onClick={fit}
               title="Fit to window"
               aria-label="Fit to window"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" />
             </button>
-            <div className="w-px h-4 bg-[#3a3a3a] mx-1" />
+            <div className="w-px h-4 bg-th-border mx-1" />
             <button
               onClick={onClose}
               title="Close"
               aria-label="Close conversation map"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-[#3a3a3a] transition-colors cursor-pointer"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -370,9 +370,9 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         </div>
 
         {/* Graph */}
-        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-[#181818]">
+        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main">
           {layout.nodes.length === 0 ? (
-            <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-600">
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-th-faint">
               No messages yet.
             </div>
           ) : (
@@ -406,7 +406,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                       key={edge.id}
                       d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`}
                       fill="none"
-                      stroke={active ? '#10b981' : '#3f3f46'}
+                      stroke={active ? 'var(--th-accent)' : 'var(--th-border-strong)'}
                       strokeWidth={active ? 2 : 1.5}
                       strokeLinecap="round"
                       opacity={active ? 0.95 : 0.65}
@@ -546,28 +546,28 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 : hovered.clientY + 18;
               return createPortal(
                 <div
-                  className="fixed z-[70] w-[276px] rounded-xl border border-[#3f3f3f] bg-[#242424]/95 backdrop-blur px-3 py-2 shadow-xl pointer-events-none"
+                  className="fixed z-[70] w-[276px] rounded-xl border border-th-border bg-th-panel/95 backdrop-blur px-3 py-2 shadow-xl pointer-events-none"
                   style={{
                     left,
                     top,
                     transform: placeAbove ? 'translateY(-100%)' : undefined,
                   }}
                 >
-                  <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1 flex items-center gap-1.5">
+                  <div className="text-[10px] uppercase tracking-wide text-th-muted mb-1 flex items-center gap-1.5">
                     {isCompressionCheckpoint(m) ? (
-                      <span className="text-amber-400 font-semibold">
+                      <span className="text-amber-500 font-semibold">
                         Compression Checkpoint · {m.compressedCount} msgs
                       </span>
                     ) : (
                       <>
                         <span>{roleLabel(m.role)}</span>
                         {m.isCheckpoint && (
-                          <span className="text-sky-400 font-semibold">· Checkpoint</span>
+                          <span className="text-sky-500 font-semibold">· Checkpoint</span>
                         )}
                       </>
                     )}
                   </div>
-                  <p className="text-[11px] leading-4 text-zinc-200 max-h-36 overflow-hidden whitespace-pre-wrap break-words">
+                  <p className="text-[11px] leading-4 text-th-text max-h-36 overflow-hidden whitespace-pre-wrap break-words">
                     {m.content || '(empty message)'}
                   </p>
                 </div>,
@@ -576,7 +576,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             })()}
           {/* Map legend */}
           {layout.nodes.length > 0 && (
-            <div className="absolute bottom-3 left-3 flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-[#1f1f1f]/85 border border-[#2f2f2f] text-[10px] text-zinc-400 pointer-events-none select-none">
+            <div className="absolute bottom-3 left-3 flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-th-panel/90 border border-th-border text-[10px] text-th-muted pointer-events-none select-none">
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Active
@@ -594,13 +594,13 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         </div>
 
         {/* Footer: selected node actions */}
-        <div className="h-[76px] px-4 flex items-center gap-3 border-t border-[#2f2f2f] bg-[#1f1f1f] shrink-0">
+        <div className="h-[76px] px-4 flex items-center gap-3 border-t border-th-border-subtle bg-th-sidebar shrink-0">
           {selected ? (
             <>
               <div className="min-w-0 flex-1">
-                <div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-0.5 flex items-center gap-1.5">
+                <div className="text-[10px] uppercase tracking-wide text-th-muted mb-0.5 flex items-center gap-1.5">
                   {isCompressionCheckpoint(selected) ? (
-                    <span className="text-amber-400 font-semibold flex items-center gap-1">
+                    <span className="text-amber-500 font-semibold flex items-center gap-1">
                       <Minimize2 className="w-3 h-3" />
                       Compression Checkpoint · {selected.compressedCount} messages
                     </span>
@@ -608,12 +608,12 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                     <>
                       <span>{roleLabel(selected.role)}</span>
                       {selected.isCheckpoint && (
-                        <span className="text-sky-400 font-semibold">· Checkpoint</span>
+                        <span className="text-sky-500 font-semibold">· Checkpoint</span>
                       )}
                     </>
                   )}
                 </div>
-                <p className="text-xs leading-5 text-zinc-300 truncate">
+                <p className="text-xs leading-5 text-th-text-2 truncate">
                   {selected.content || '(empty message)'}
                 </p>
               </div>
@@ -622,8 +622,8 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   onClick={() => onToggleCheckpoint(selected.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg transition-colors cursor-pointer shrink-0 ${
                     selected.isCheckpoint
-                      ? 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
-                      : 'text-zinc-200 bg-[#2f2f2f] hover:bg-[#3a3a3a]'
+                      ? 'bg-sky-500/15 text-sky-500 hover:bg-sky-500/25'
+                      : 'text-th-text-2 bg-th-surface hover:bg-th-elevated'
                   }`}
                 >
                   <Bookmark className={`w-3.5 h-3.5 ${selected.isCheckpoint ? 'fill-current' : ''}`} />
@@ -632,21 +632,21 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               )}
               <button
                 onClick={() => onSelectBranch(selected.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg text-zinc-200 bg-[#2f2f2f] hover:bg-[#3a3a3a] transition-colors cursor-pointer shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg text-th-text-2 bg-th-surface hover:bg-th-elevated transition-colors cursor-pointer shrink-0"
               >
                 <CornerDownRight className="w-3.5 h-3.5" />
                 Jump to branch
               </button>
               <button
                 onClick={() => openForkDialog(selected.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
               >
                 <GitFork className="w-3.5 h-3.5" />
                 Fork to new chat
               </button>
             </>
           ) : (
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-th-faint">
               Hover a dot to read its message · scroll to zoom · drag to pan
             </p>
           )}
@@ -659,18 +659,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 backdrop-blur-[2px] rounded-2xl"
           onPointerDown={(e) => { if (e.target === e.currentTarget) setForkDialog(null); }}
         >
-          <div className="w-[340px] rounded-2xl border border-[#3a3a3a] bg-[#1f1f1f] shadow-2xl p-5 flex flex-col gap-4">
+          <div className="w-[340px] rounded-2xl border border-th-border bg-th-panel shadow-2xl p-5 flex flex-col gap-4">
             <div className="flex items-center gap-2.5">
-              <GitFork className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span className="text-sm font-semibold text-zinc-100">Fork to new chat</span>
+              <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span className="text-sm font-semibold text-th-text">Fork to new chat</span>
             </div>
 
-            <p className="text-[11px] text-zinc-400 leading-relaxed -mt-1">
-              A new conversation will be created from this point in the branch. Give it a name or press <kbd className="px-1 py-0.5 rounded bg-[#2f2f2f] text-zinc-300 font-mono text-[10px]">Enter</kbd> to use the default.
+            <p className="text-[11px] text-th-muted leading-relaxed -mt-1">
+              A new conversation will be created from this point in the branch. Give it a name or press <kbd className="px-1 py-0.5 rounded bg-th-surface text-th-text-2 font-mono text-[10px] border border-th-border">Enter</kbd> to use the default.
             </p>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] uppercase tracking-wide text-zinc-500">Chat name</label>
+              <label className="text-[10px] uppercase tracking-wide text-th-faint">Chat name</label>
               <input
                 ref={forkInputRef}
                 type="text"
@@ -681,14 +681,14 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   if (e.key === 'Escape') setForkDialog(null);
                 }}
                 placeholder={forkDialog.defaultName}
-                className="w-full bg-[#2a2a2a] border border-[#3a3a3a] rounded-lg px-3 py-2 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/60 transition-colors"
+                className="w-full bg-th-input border border-th-border rounded-lg px-3 py-2 text-sm text-th-text placeholder:text-th-faint focus:outline-none focus:border-emerald-500/60 transition-colors"
               />
             </div>
 
             <div className="flex gap-2 justify-end">
               <button
                 onClick={() => setForkDialog(null)}
-                className="px-3 py-1.5 text-[11px] rounded-lg text-zinc-400 hover:text-zinc-200 hover:bg-[#2f2f2f] transition-colors cursor-pointer"
+                className="px-3 py-1.5 text-[11px] rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
               >
                 Cancel
               </button>

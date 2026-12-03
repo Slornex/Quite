@@ -193,11 +193,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       <aside
         style={{ width: isOpen ? `${sidebarWidth}px` : '0px' }}
-        className={`relative h-[calc(100vh-1rem)] my-2 bg-[#171717] overflow-visible select-none text-zinc-200 transition-[width,opacity] ease-in-out ${
+        className={`relative h-[calc(100vh-1rem)] my-2 bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity] ease-in-out ${
           isResizing ? 'duration-0 select-none' : 'duration-300'
         } ${
           isOpen
-            ? 'opacity-100 border-y border-r border-[#262626] rounded-r-2xl'
+            ? 'opacity-100 border-y border-r border-th-border-subtle rounded-r-2xl'
             : 'opacity-0 border border-transparent pointer-events-none'
         }`}
       >
@@ -212,20 +212,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2">
                 <img src="./logo.svg" alt="Quite" className="w-5 h-5 rounded-[5px]" />
-                <span className="font-semibold text-sm tracking-wide text-white">Quite</span>
+                <span className="font-semibold text-sm tracking-wide text-th-text">Quite</span>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   onClick={onNewChat}
                   title="New chat"
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
+                  className="p-1.5 text-th-muted hover:text-th-text hover:bg-th-surface rounded-lg transition-colors no-drag cursor-pointer"
                 >
                   <SquarePen className="w-4 h-4" />
                 </button>
                 <button
                   onClick={onToggleOpen}
                   title="Collapse sidebar"
-                  className="p-1.5 text-zinc-400 hover:text-white hover:bg-[#252525] rounded-lg transition-colors no-drag cursor-pointer"
+                  className="p-1.5 text-th-muted hover:text-th-text hover:bg-th-surface rounded-lg transition-colors no-drag cursor-pointer"
                 >
                   <PanelLeftClose className="w-4 h-4" />
                 </button>
@@ -234,7 +234,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             {/* Search */}
             <div className="relative no-drag">
-              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-th-faint pointer-events-none" />
               <input
                 type="text"
                 value={query}
@@ -246,13 +246,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                 }}
                 placeholder="Search chats"
-                className="w-full bg-[#1f1f1f] border border-[#2a2a2a] rounded-lg pl-8 pr-7 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-zinc-600 transition-colors"
+                className="w-full bg-th-input border border-th-border rounded-lg pl-8 pr-7 py-1.5 text-xs text-th-text placeholder:text-th-faint focus:outline-none focus:border-th-border-strong transition-colors"
               />
               {query && (
                 <button
                   onClick={() => setQuery('')}
                   title="Clear search"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-th-faint hover:text-th-text transition-colors cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -263,7 +263,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* Conversations List */}
           <div className="flex-1 overflow-y-auto px-2 space-y-0.5">
             {filtered.length === 0 ? (
-              <div className="px-3 py-6 text-center text-xs text-zinc-600">
+              <div className="px-3 py-6 text-center text-xs text-th-faint">
                 {conversations.length === 0 ? 'Start a new chat' : 'No chats found'}
               </div>
             ) : (
@@ -289,8 +289,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all ${
                       isActive
-                        ? 'bg-[#212121] text-white font-medium'
-                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-[#1c1c1c]'
+                        ? 'bg-th-surface text-th-text font-medium'
+                        : 'text-th-muted hover:text-th-text-2 hover:bg-th-surface/60'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0 pr-1">
@@ -308,7 +308,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             if (e.key === 'Escape') handleCancelRename();
                           }}
                           onBlur={handleSaveRename}
-                          className="w-full bg-[#181818] border border-zinc-600 rounded px-1.5 py-0.5 text-xs text-white focus:outline-none focus:border-white"
+                          className="w-full bg-th-input border border-th-border-strong rounded px-1.5 py-0.5 text-xs text-th-text focus:outline-none focus:border-th-accent"
                         />
                       ) : (
                         <span className="truncate flex-1 min-w-0">{conv.title || 'Untitled Chat'}</span>
@@ -327,7 +327,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           });
                         }}
                         title="Chat options"
-                        className={`p-1 rounded text-zinc-400 hover:text-zinc-100 hover:bg-[#2c2c2c] transition-all duration-200 ease-in-out shrink-0 cursor-pointer ${
+                        className={`p-1 rounded text-th-muted hover:text-th-text hover:bg-th-elevated transition-all duration-200 ease-in-out shrink-0 cursor-pointer ${
                           isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                         }`}
                       >
@@ -341,12 +341,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           {/* Bottom: Settings Button */}
-          <div className="p-3 border-t border-[#242424]">
+          <div className="p-3 border-t border-th-border-subtle">
             <button
               onClick={onOpenSettings}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-zinc-300 hover:text-white hover:bg-[#222222] transition-colors cursor-pointer"
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
-              <SettingsIcon className="w-4 h-4 text-zinc-400" />
+              <SettingsIcon className="w-4 h-4 text-th-muted" />
               <span className="font-medium">Settings</span>
             </button>
           </div>
@@ -362,8 +362,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div
               className={`w-1 h-8 rounded-full transition-colors ${
                 isResizing
-                  ? 'bg-zinc-400'
-                  : 'bg-transparent group-hover:bg-zinc-600'
+                  ? 'bg-th-muted'
+                  : 'bg-transparent group-hover:bg-th-border-strong'
               }`}
             />
           </div>
@@ -375,7 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           ref={menuRef}
           style={{ top: menuState.y, left: menuState.x }}
-          className="fixed z-50 w-36 bg-[#1e1e1e] border border-[#2f2f2f] rounded-xl shadow-xl py-1 text-xs text-zinc-200 animate-in fade-in zoom-in-95 duration-100 select-none"
+          className="fixed z-50 w-36 bg-th-panel border border-th-border rounded-xl shadow-xl py-1 text-xs text-th-text-2 animate-in fade-in zoom-in-95 duration-100 select-none"
           onClick={(e) => e.stopPropagation()}
         >
           {(() => {
@@ -385,16 +385,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <>
                 <button
                   onClick={() => handleStartRename(target)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-[#2a2a2a] hover:text-white transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-th-surface hover:text-th-text transition-colors cursor-pointer"
                 >
-                  <Pencil className="w-3.5 h-3.5 text-zinc-400" />
+                  <Pencil className="w-3.5 h-3.5 text-th-muted" />
                   <span>Rename</span>
                 </button>
                 <button
                   onClick={() => handlePromptDelete(target)}
-                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-red-500 hover:bg-red-500/10 hover:text-red-400 transition-colors cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                  <Trash2 className="w-3.5 h-3.5 text-red-500" />
                   <span>Delete</span>
                 </button>
               </>
@@ -410,21 +410,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={() => setDeleteWarningConv(null)}
         >
           <div
-            className="bg-[#1e1e1e] border border-[#2f2f2f] w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+            className="bg-th-panel border border-th-border w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-2.5 mb-2 text-amber-400">
+            <div className="flex items-center gap-2.5 mb-2 text-amber-500">
               <AlertTriangle className="w-4 h-4 shrink-0" />
-              <h3 className="text-sm font-semibold text-white">Delete Chat?</h3>
+              <h3 className="text-sm font-semibold text-th-text">Delete Chat?</h3>
             </div>
-            <p className="text-xs text-zinc-400 leading-relaxed mb-5">
-              Are you sure you want to delete <span className="text-zinc-200 font-medium">"{deleteWarningConv.title || 'Untitled Chat'}"</span>? This action cannot be undone and all conversation branches will be lost.
+            <p className="text-xs text-th-muted leading-relaxed mb-5">
+              Are you sure you want to delete <span className="text-th-text font-medium">"{deleteWarningConv.title || 'Untitled Chat'}"</span>? This action cannot be undone and all conversation branches will be lost.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteWarningConv(null)}
-                className="px-3 py-1.5 text-xs rounded-lg text-zinc-300 hover:text-white hover:bg-[#333333] transition-colors cursor-pointer"
+                className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
               >
                 Cancel
               </button>
