@@ -168,6 +168,8 @@ export interface ElectronAPI {
     color: string;
     symbolColor: string;
     backgroundColor: string;
+    dark?: boolean;
+    followSystem?: boolean;
   }) => void;
   updater?: {
     getVersion: () => Promise<string>;

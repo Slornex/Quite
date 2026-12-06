@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -44,8 +44,8 @@ interface WindowState {
   maximized?: boolean;
 }
 
-const MIN_W = 800;
-const MIN_H = 600;
+const MIN_W = 560;
+const MIN_H = 520;
 const DEFAULT_W = 1200;
 const DEFAULT_H = 800;
 
@@ -188,8 +188,16 @@ function createWindow() {
   initUpdater(() => mainWindow);
 }
 
-ipcMain.on('app:set-theme', (_event, payload: { color: string; symbolColor: string; backgroundColor: string }) => {
+ipcMain.on('app:set-theme', (_event, payload: { color: string; symbolColor: string; backgroundColor: string; dark?: boolean; followSystem?: boolean }) => {
   const win = mainWindow;
+  // Sync Chromium's native theme so Windows draws a matching (dark/light)
+  // window frame instead of the default light border. 'auto' mode asks the
+  // main process to track the OS so prefers-color-scheme stays live.
+  if (payload.followSystem) {
+    nativeTheme.themeSource = 'system';
+  } else if (typeof payload.dark === 'boolean') {
+    nativeTheme.themeSource = payload.dark ? 'dark' : 'light';
+  }
   if (!win || win.isDestroyed()) return;
   try {
     if (payload.backgroundColor) {

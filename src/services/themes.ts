@@ -138,7 +138,7 @@ export function resolveThemeId(
   return selectedMode === 'light' ? selected : 'light';
 }
 
-export function applyTheme(themeId?: ThemeId) {
+export function applyTheme(themeId?: ThemeId, themeMode?: ThemeMode) {
   const id = isThemeId(themeId) ? themeId : 'dark';
   const root = document.documentElement;
   root.setAttribute('data-theme', id);
@@ -151,6 +151,11 @@ export function applyTheme(themeId?: ThemeId) {
       color: '#00000000',
       symbolColor,
       backgroundColor: mainBg,
+      // Pin the native window frame to the resolved theme for explicit modes.
+      // In 'auto' we ask the main process to follow the OS instead — pinning
+      // it would freeze prefers-color-scheme and break live OS switching.
+      dark: themeModeOf(id) === 'dark',
+      followSystem: themeMode === 'auto',
     });
   }
 }

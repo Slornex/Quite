@@ -78,7 +78,7 @@ export default function App() {
 
   // Apply active theme to <html> and native window titlebar
   useEffect(() => {
-    applyTheme(resolveThemeId(settings.theme, settings.themeMode));
+    applyTheme(resolveThemeId(settings.theme, settings.themeMode), settings.themeMode);
     applyUiPreferences(settings);
   }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText]);
 
@@ -86,7 +86,7 @@ export default function App() {
   useEffect(() => {
     if (settings.themeMode !== 'auto') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => applyTheme(resolveThemeId(settings.theme, 'auto'));
+    const onChange = () => applyTheme(resolveThemeId(settings.theme, 'auto'), 'auto');
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, [settings.themeMode, settings.theme]);

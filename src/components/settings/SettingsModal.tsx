@@ -230,7 +230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Live-preview selected theme while Settings is open.
   useEffect(() => {
     if (!isOpen) return;
-    applyTheme(resolveThemeId(formData.theme, formData.themeMode));
+    applyTheme(resolveThemeId(formData.theme, formData.themeMode), formData.themeMode);
     applyUiPreferences(formData);
   }, [isOpen, formData.theme, formData.themeMode, formData.fontFamily, formData.highContrastText]);
 
