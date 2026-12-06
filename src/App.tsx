@@ -401,6 +401,9 @@ export default function App() {
         ),
       };
     });
+    // Keep the ref ahead of the render so back-to-back commits never
+    // compute from a stale snapshot and clobber newer nodes.
+    conversationsRef.current = next;
     setConversations(next);
     void persistState(next, settingsRef.current);
     return next;
@@ -432,6 +435,7 @@ export default function App() {
         activeLeafId: leaf?.id ?? c.activeLeafId,
       };
     });
+    conversationsRef.current = next;
     setConversations(next);
     void persistState(next, settingsRef.current);
     return next;
@@ -839,28 +843,29 @@ export default function App() {
     setErrorMessage(null);
 
     // Add a sibling reply instead of overwriting the old one, so the previous
-    // answer stays available as a branch in the tree.
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id !== conv.id
-          ? c
-          : {
-              ...c,
-              updatedAt: Date.now(),
-              messages: [
-                ...c.messages,
-                {
-                  id: replyId,
-                  role: 'assistant' as const,
-                  content: '',
-                  timestamp: Date.now(),
-                  parentId,
-                },
-              ],
-              activeLeafId: replyId,
-            }
-      )
+    // answer stays available as a branch in the tree. Sync the ref eagerly —
+    // a fast stream must never commit against a snapshot missing this node.
+    const convsWithReply = conversationsRef.current.map((c) =>
+      c.id !== conv.id
+        ? c
+        : {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [
+              ...c.messages,
+              {
+                id: replyId,
+                role: 'assistant' as const,
+                content: '',
+                timestamp: Date.now(),
+                parentId,
+              },
+            ],
+            activeLeafId: replyId,
+          }
     );
+    conversationsRef.current = convsWithReply;
+    setConversations(convsWithReply);
 
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
@@ -965,18 +970,20 @@ export default function App() {
       parentId: newUser.id,
     };
 
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id !== conv.id
-          ? c
-          : {
-              ...c,
-              updatedAt: Date.now(),
-              messages: [...c.messages, newUser, newAssistant],
-              activeLeafId: newAssistant.id,
-            }
-      )
+    // Compute eagerly and sync the ref so a fast stream can't resolve
+    // before the appended nodes are visible to commitAssistantReply.
+    const convsWithEdit = conversationsRef.current.map((c) =>
+      c.id !== conv.id
+        ? c
+        : {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [...c.messages, newUser, newAssistant],
+            activeLeafId: newAssistant.id,
+          }
     );
+    conversationsRef.current = convsWithEdit;
+    setConversations(convsWithEdit);
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -1040,6 +1047,7 @@ export default function App() {
             activeLeafId: leaf?.id ?? target.id,
           };
         });
+        conversationsRef.current = next;
         setConversations(next);
         void persistState(next, settingsRef.current);
       }
