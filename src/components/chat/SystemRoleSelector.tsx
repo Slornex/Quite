@@ -1,6 +1,7 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useCallback } from 'react';
 import { ChevronDown, ShieldOff, Shield } from 'lucide-react';
-import { SystemRole } from '../types';
+import { SystemRole } from '../../types';
+import { useDismissable } from '../../hooks/useToasts';
 
 interface SystemRoleSelectorProps {
   roles: SystemRole[];
@@ -19,25 +20,8 @@ export const SystemRoleSelector: React.FC<SystemRoleSelectorProps> = ({
   open,
   onOpenChange,
 }) => {
-  const rootRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        onOpenChange(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, onOpenChange]);
+  const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const rootRef = useDismissable(open, handleClose);
 
   const activeRole = value ? roles.find((r) => r.id === value) : null;
   const label = activeRole ? activeRole.name : 'None';

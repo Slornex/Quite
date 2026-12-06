@@ -1,6 +1,7 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
-import { ModelConfig, ModelGroup } from '../types';
+import { ModelGroup } from '../../types';
+import { useDismissable } from '../../hooks/useToasts';
 
 interface ModelSelectorProps {
   groups: ModelGroup[];
@@ -23,25 +24,8 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   onAddProvider,
 }) => {
   const [query, setQuery] = useState('');
-  const rootRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        onOpenChange(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, onOpenChange]);
+  const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const rootRef = useDismissable(open, handleClose);
 
   const q = query.trim().toLowerCase();
   const visibleGroups = groups
@@ -99,11 +83,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             />
           </div>
           <div className="max-h-64 overflow-y-auto py-1">
-            {totalModels === 0 ? (
-              <div className="px-3 py-2 text-xs text-th-muted select-none">
-                No models yet. Add a provider in Settings.
-              </div>
-            ) : visibleGroups.length === 0 ? (
+            {visibleGroups.length === 0 ? (
               <div className="px-3 py-3 text-center text-xs text-th-muted">No models found</div>
             ) : (
               visibleGroups.map((g) => (

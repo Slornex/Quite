@@ -8,7 +8,6 @@ export interface EndpointConfig {
   name: string;
   baseUrl: string;
   apiKey: string;
-  apiKeyHash?: string;
   models: ModelConfig[];
 }
 
@@ -17,7 +16,6 @@ export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
   timestamp: number;
-  images?: string[];
   /** Id of the message this one replies to. `null` = conversation root. */
   parentId?: string | null;
   /** Legacy pre-tree fields, migrated into sibling nodes on load. */
@@ -115,6 +113,24 @@ export interface DatabaseSchema {
   settings: AppSettings;
 }
 
+/* ------------------------------------------------------------------------ */
+/* IPC / Electron bridge types (shared by preload.ts and the Window decl)   */
+/* ------------------------------------------------------------------------ */
+
+export interface AiRequestPayload {
+  id?: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+}
+
+export interface AiStreamHandlers {
+  onChunk: (text: string) => void;
+  onDone: () => void;
+  onError: (message: string) => void;
+  onAbort?: () => void;
+}
+
 export type UpdaterEvent =
   | { type: 'checking' }
   | {
@@ -136,42 +152,51 @@ export type UpdaterEvent =
   | { type: 'downloaded'; version: string; notes: string; mode: 'auto' | 'fallback' }
   | { type: 'error'; message: string };
 
+export interface ElectronAPI {
+  dbLoad: () => Promise<DatabaseSchema | null>;
+  dbSave: (payload: string) => Promise<{ success: boolean; error?: string }>;
+  request: (
+    payload: AiRequestPayload
+  ) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;
+  /** Returns a function that aborts the in-flight stream. */
+  streamChat: (
+    payload: AiRequestPayload,
+    handlers: AiStreamHandlers
+  ) => () => void;
+  openExternal?: (url: string) => Promise<void>;
+  setTitleBarTheme?: (payload: {
+    color: string;
+    symbolColor: string;
+    backgroundColor: string;
+  }) => void;
+  updater?: {
+    getVersion: () => Promise<string>;
+    checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
+    downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
+    installUpdate: () => Promise<void>;
+    onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
+  };
+  platform?: string;
+}
+
 declare global {
   interface Window {
-    electronAPI?: {
-      dbLoad: () => Promise<DatabaseSchema | null>;
-      dbSave: (payload: string) => Promise<{ success: boolean; error?: string }>;
-      request: (payload: {
-        url: string;
-        headers: Record<string, string>;
-        body: string;
-      }) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;
-      streamChat: (
-        payload: {
-          url: string;
-          headers: Record<string, string>;
-          body: string;
-        },
-        handlers: {
-          onChunk: (text: string) => void;
-          onDone: () => void;
-          onError: (message: string) => void;
-          onAbort?: () => void;
-        }
-      ) => void;
-      setTitleBarTheme?: (payload: {
-        color: string;
-        symbolColor: string;
-        backgroundColor: string;
-      }) => void;
-      updater?: {
-        getVersion: () => Promise<string>;
-        checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
-        downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
-        installUpdate: () => Promise<void>;
-        onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
-      };
-      platform?: string;
-    };
+    electronAPI?: ElectronAPI;
   }
+}
+
+/** State of the auto-updater surfaced to the renderer. */
+export interface AppUpdateState {
+  status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded' | 'error';
+  version?: string;
+  notes?: string;
+  downloadUrl?: string;
+  releaseUrl?: string;
+  progress?: {
+    percent: number;
+    bytesPerSecond: number;
+    transferred: number;
+    total: number;
+  };
+  error?: string;
 }

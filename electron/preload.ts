@@ -1,60 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-
-export interface AiRequestPayload {
-  url: string;
-  headers: Record<string, string>;
-  body: string;
-}
-
-export interface AiStreamHandlers {
-  onChunk: (text: string) => void;
-  onDone: () => void;
-  onError: (message: string) => void;
-  onAbort?: () => void;
-}
-
-export type UpdaterEvent =
-  | { type: 'checking' }
-  | {
-      type: 'available';
-      version: string;
-      notes: string;
-      releaseUrl?: string;
-      downloadUrl?: string;
-      mode: 'auto' | 'fallback';
-    }
-  | { type: 'not-available'; version: string }
-  | {
-      type: 'progress';
-      percent: number;
-      bytesPerSecond: number;
-      transferred: number;
-      total: number;
-    }
-  | { type: 'downloaded'; version: string; notes: string; mode: 'auto' | 'fallback' }
-  | { type: 'error'; message: string };
-
-export interface ElectronAPI {
-  dbLoad: () => Promise<any>;
-  dbSave: (payload: string) => Promise<{ success: boolean; error?: string }>;
-  request: (
-    payload: AiRequestPayload
-  ) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;
-  streamChat: (payload: AiRequestPayload, handlers: AiStreamHandlers) => void;
-  setTitleBarTheme: (payload: {
-    color: string;
-    symbolColor: string;
-    backgroundColor: string;
-  }) => void;
-  updater: {
-    getVersion: () => Promise<string>;
-    checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
-    downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
-    installUpdate: () => Promise<void>;
-    onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
-  };
-  platform: string;
-}
+import type {
+  AiRequestPayload,
+  AiStreamHandlers,
+  ElectronAPI,
+  UpdaterEvent,
+} from '../src/types';
 
 let streamCounter = 0;
 
@@ -64,6 +14,7 @@ const api: ElectronAPI = {
   request: (payload: AiRequestPayload) => ipcRenderer.invoke('ai:request', payload),
   streamChat: (payload: AiRequestPayload, handlers: AiStreamHandlers) => {
     const id = `ai-${Date.now()}-${streamCounter++}`;
+    let settled = false;
 
     const cleanup = () => {
       ipcRenderer.removeListener('ai:chunk', onChunk);
@@ -72,23 +23,27 @@ const api: ElectronAPI = {
       ipcRenderer.removeListener('ai:aborted', onAborted);
     };
 
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn();
+    };
+
     const onChunk = (_event: Electron.IpcRendererEvent, data: { id: string; text: string }) => {
       if (data.id === id) handlers.onChunk(data.text);
     };
     const onDone = (_event: Electron.IpcRendererEvent, data: { id: string }) => {
       if (data.id !== id) return;
-      cleanup();
-      handlers.onDone();
+      finish(() => handlers.onDone());
     };
     const onError = (_event: Electron.IpcRendererEvent, data: { id: string; message: string }) => {
       if (data.id !== id) return;
-      cleanup();
-      handlers.onError(data.message);
+      finish(() => handlers.onError(data.message));
     };
     const onAborted = (_event: Electron.IpcRendererEvent, data: { id: string }) => {
       if (data.id !== id) return;
-      cleanup();
-      handlers.onAbort?.();
+      finish(() => handlers.onAbort?.());
     };
 
     ipcRenderer.on('ai:chunk', onChunk);
@@ -97,7 +52,15 @@ const api: ElectronAPI = {
     ipcRenderer.on('ai:aborted', onAborted);
 
     ipcRenderer.send('ai:start', { id, ...payload });
+
+    return () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      ipcRenderer.send('ai:abort', id);
+    };
   },
+  openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
   setTitleBarTheme: (payload) => ipcRenderer.send('app:set-theme', payload),
   updater: {
     getVersion: () => ipcRenderer.invoke('updater:get-version'),

@@ -134,18 +134,6 @@ export function getSiblings(messages: ChatMessage[], id: string): ChatMessage[] 
   return messages.filter((m) => parentKey(m) === key);
 }
 
-export function getSiblingInfo(
-  messages: ChatMessage[],
-  id: string
-): { index: number; total: number } | null {
-  const siblings = getSiblings(messages, id);
-  if (siblings.length === 0) return null;
-  return {
-    index: siblings.findIndex((s) => s.id === id),
-    total: siblings.length,
-  };
-}
-
 /** Follows the newest child at every step down from `id`. */
 export function deepestLeaf(
   messages: ChatMessage[],
@@ -161,40 +149,6 @@ export function deepestLeaf(
     cur = kids[kids.length - 1];
   }
   return cur;
-}
-
-/** Returns flat rows in tree order with their nesting depth. */export function flattenTree(
-  messages: ChatMessage[]
-): Array<{ message: ChatMessage; depth: number }> {
-  const children = new Map<string | null, ChatMessage[]>();
-  for (const m of messages) {
-    const key = parentKey(m);
-    const list = children.get(key);
-    if (list) list.push(m);
-    else children.set(key, [m]);
-  }
-
-  const rows: Array<{ message: ChatMessage; depth: number }> = [];
-  const seen = new Set<string>();
-
-  const walk = (parentId: string | null, depth: number) => {
-    for (const m of children.get(parentId) ?? []) {
-      if (seen.has(m.id)) continue;
-      seen.add(m.id);
-      rows.push({ message: m, depth });
-      walk(m.id, depth + 1);
-    }
-  };
-
-  walk(null, 0);
-  // Orphans (parent id pointing nowhere) still deserve to show up.
-  for (const m of messages) {
-    if (!seen.has(m.id)) {
-      seen.add(m.id);
-      rows.push({ message: m, depth: 0 });
-    }
-  }
-  return rows;
 }
 
 /**

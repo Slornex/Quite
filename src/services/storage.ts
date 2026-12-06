@@ -91,68 +91,78 @@ const initialDb: DatabaseSchema = {
   settings: defaultSettings,
 };
 
+type LegacySettings = AppSettings & { globalSystemPrompt?: string };
+
+/**
+ * Normalizes settings loaded from disk (either backend): fills in fields that
+ * older versions did not persist and migrates the legacy globalSystemPrompt.
+ */
+function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings {
+  const settings: Partial<LegacySettings> = { ...(raw || {}) };
+
+  if (!Array.isArray(settings.systemRoles)) {
+    if (settings.globalSystemPrompt) {
+      settings.systemRoles = [
+        {
+          id: 'sys-1',
+          name: 'Default',
+          prompt: settings.globalSystemPrompt,
+          isDefault: true,
+        },
+      ];
+      settings.defaultSystemRoleId = settings.defaultSystemRoleId || 'sys-1';
+    } else {
+      settings.systemRoles = defaultSettings.systemRoles;
+    }
+  }
+  delete settings.globalSystemPrompt;
+
+  return {
+    ...defaultSettings,
+    ...settings,
+    endpoints: Array.isArray(settings.endpoints) ? settings.endpoints : [],
+    systemRoles: settings.systemRoles ?? defaultSettings.systemRoles,
+    shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+    compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
+  };
+}
+
 /** Upgrades stored conversations to the branch-tree message format. */
 function migrateDb(db: DatabaseSchema): DatabaseSchema {
   return {
-    ...db,
     conversations: ((db.conversations ?? []) as Conversation[]).map(
       migrateConversation
     ),
+    settings: normalizeSettings(db.settings),
   };
+}
+
+/** Repopulates the in-memory API key cache from persisted endpoint data. */
+function cacheSessionKeys(settings: AppSettings) {
+  for (const ep of settings.endpoints ?? []) {
+    if (ep?.apiKey) {
+      sessionKeys.set(ep.id, ep.apiKey);
+    }
+  }
 }
 
 export async function loadDatabase(): Promise<DatabaseSchema> {
   try {
     if (window.electronAPI?.dbLoad) {
       const data = await window.electronAPI.dbLoad();
-      if (data && data.settings) {
-        // Migrate legacy settings that had globalSystemPrompt instead of systemRoles.
-        const settings = data.settings as AppSettings & { globalSystemPrompt?: string };
-        if (!settings.systemRoles && settings.globalSystemPrompt) {
-          settings.systemRoles = [
-            {
-              id: 'sys-1',
-              name: 'Default',
-              prompt: settings.globalSystemPrompt,
-              isDefault: true,
-            },
-          ];
-          settings.defaultSystemRoleId = 'sys-1';
-          delete settings.globalSystemPrompt;
-        }
-        // Repopulate in-memory key cache from persisted data.
-        for (const ep of settings.endpoints) {
-          if (ep.apiKey) {
-            sessionKeys.set(ep.id, ep.apiKey);
-          }
-        }
-        return migrateDb(data);
+      if (data) {
+        const db = migrateDb(data);
+        cacheSessionKeys(db.settings);
+        return db;
       }
     }
-    
+
     // Fallback to localStorage if in browser preview
     const local = localStorage.getItem(STORAGE_KEY);
     if (local) {
-      const parsed = JSON.parse(local);
-      const settings = parsed.settings as AppSettings & { globalSystemPrompt?: string };
-      if (!settings.systemRoles && settings.globalSystemPrompt) {
-        settings.systemRoles = [
-          {
-            id: 'sys-1',
-            name: 'Default',
-            prompt: settings.globalSystemPrompt,
-            isDefault: true,
-          },
-        ];
-        settings.defaultSystemRoleId = 'sys-1';
-        delete settings.globalSystemPrompt;
-      }
-      for (const ep of settings.endpoints) {
-        if (ep.apiKey) {
-          sessionKeys.set(ep.id, ep.apiKey);
-        }
-      }
-      return migrateDb(parsed);
+      const db = migrateDb(JSON.parse(local));
+      cacheSessionKeys(db.settings);
+      return db;
     }
   } catch (err) {
     console.error('Failed to load database:', err);
@@ -161,8 +171,10 @@ export async function loadDatabase(): Promise<DatabaseSchema> {
 }
 
 export async function saveDatabase(data: DatabaseSchema): Promise<void> {
+  const endpoints = data.settings.endpoints ?? [];
+
   // Cache plaintext keys in memory for the running session
-  for (const ep of data.settings.endpoints) {
+  for (const ep of endpoints) {
     if (ep.apiKey) {
       sessionKeys.set(ep.id, ep.apiKey);
     }
@@ -185,7 +197,7 @@ export async function saveDatabase(data: DatabaseSchema): Promise<void> {
       conversations: data.conversations,
       settings: {
         ...data.settings,
-        endpoints: data.settings.endpoints.map((e) => ({
+        endpoints: endpoints.map((e) => ({
           ...e,
           apiKey: '',
         })),

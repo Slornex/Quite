@@ -9,22 +9,10 @@ import {
   ArrowRight,
   RotateCcw,
 } from 'lucide-react';
-import { MarkdownContent } from './MarkdownContent';
+import { MarkdownContent } from '../markdown/MarkdownContent';
+import { AppUpdateState } from '../../types';
 
-export interface AppUpdateState {
-  status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'downloaded' | 'error';
-  version?: string;
-  notes?: string;
-  downloadUrl?: string;
-  releaseUrl?: string;
-  progress?: {
-    percent: number;
-    bytesPerSecond: number;
-    transferred: number;
-    total: number;
-  };
-  error?: string;
-}
+export type { AppUpdateState };
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';

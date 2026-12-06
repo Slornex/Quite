@@ -1,5 +1,4 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowUp,
   Bot,
@@ -16,13 +15,15 @@ import {
   Minimize2,
   Bookmark,
   Loader2,
+  Square,
 } from 'lucide-react';
-import { ChatMessage, ModelGroup, SystemRole } from '../types';
-import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../services/branches';
-import { MarkdownContent } from './MarkdownContent';
+import { ChatMessage, ModelGroup, SystemRole } from '../../types';
+import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../../services/branches';
+import { MarkdownContent } from '../markdown/MarkdownContent';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
 import { BranchDiagram } from './BranchDiagram';
+import { ForkDialog } from '../common/ForkDialog';
 
 interface ChatAreaProps {
   messages: ChatMessage[];
@@ -35,7 +36,8 @@ interface ChatAreaProps {
   onInputChange: (val: string) => void;
   onSend: () => void;
   isLoading: boolean;
-  activeModelName?: string;
+  /** Aborts the in-flight streamed reply. */
+  onAbort?: () => void;
   errorMessage?: string | null;
   isSidebarOpen?: boolean;
   onToggleSidebar?: () => void;
@@ -137,13 +139,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onInputChange,
   onSend,
   isLoading,
+  onAbort,
   errorMessage,
   isSidebarOpen,
   onToggleSidebar,
   onRegenerate,
   onChangeVariant,
   onEditUserMessage,
-  activeModelName,
   groups,
   model,
   onSelectModel,
@@ -171,25 +173,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>('');
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
-  const [forkName, setForkName] = useState('');
-  const forkInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Focus fork name input whenever dialog opens.
-  useEffect(() => {
-    if (forkDialog) requestAnimationFrame(() => forkInputRef.current?.focus());
-  }, [forkDialog]);
 
   const openForkDialog = (messageId: string) => {
     const defaultName = (conversationTitle || 'Forked chat').trim().slice(0, 50) + ' (fork)';
-    setForkName('');
     setForkDialog({ messageId, defaultName });
-  };
-
-  const confirmFork = () => {
-    if (!forkDialog) return;
-    const name = forkName.trim() || forkDialog.defaultName;
-    onForkBranch?.(forkDialog.messageId, name);
-    setForkDialog(null);
   };
 
   const activeContextTokens = useMemo(
@@ -326,8 +313,14 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setEditingId(null);
     setEditText('');
   };
-  const commitEdit = (id: string) => {
-    onEditUserMessage?.(id, editText);
+  const commitEdit = (m: ChatMessage) => {
+    const trimmed = editText.trim();
+    // Unchanged text would resubmit an identical prompt; empty text is a cancel.
+    if (!trimmed || trimmed === m.content.trim()) {
+      cancelEdit();
+      return;
+    }
+    onEditUserMessage?.(m.id, trimmed);
     setEditingId(null);
     setEditText('');
   };
@@ -450,7 +443,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                               if (e.key === 'Escape') cancelEdit();
                               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                                 e.preventDefault();
-                                commitEdit(m.id);
+                                commitEdit(m);
                               }
                             }}
                             rows={3}
@@ -465,7 +458,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                               Cancel
                             </button>
                             <button
-                              onClick={() => commitEdit(m.id)}
+                              onClick={() => commitEdit(m)}
                               className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors cursor-pointer no-drag"
                             >
                               Save &amp; Submit
@@ -644,17 +637,27 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
 
             <div className="absolute right-2.5 bottom-2.5">
-              <button
-                onClick={onSend}
-                disabled={isLoading || !input.trim()}
-                className={`p-2 rounded-xl transition-all ${
-                  input.trim() && !isLoading
-                    ? 'bg-th-cta text-th-cta-text hover:bg-th-cta-hover cursor-pointer shadow'
-                    : 'bg-th-elevated text-th-faint cursor-not-allowed opacity-60'
-                }`}
-              >
-                <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-              </button>
+              {isLoading ? (
+                <button
+                  onClick={onAbort}
+                  title="Stop generating"
+                  className="p-2 rounded-xl bg-th-elevated text-th-text hover:bg-th-border transition-colors cursor-pointer shadow"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  onClick={onSend}
+                  disabled={!input.trim()}
+                  className={`p-2 rounded-xl transition-all ${
+                    input.trim()
+                      ? 'bg-th-cta text-th-cta-text hover:bg-th-cta-hover cursor-pointer shadow'
+                      : 'bg-th-elevated text-th-faint cursor-not-allowed opacity-60'
+                  }`}
+                >
+                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                </button>
+              )}
             </div>
           </div>
           <p className="text-[11px] text-center text-th-faint mt-2 select-none">
@@ -663,58 +666,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
       </div>
 
-      {/* Fork confirmation dialog — rendered as portal so it floats above everything */}
-      {forkDialog && createPortal(
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 backdrop-blur-[2px]"
-          onPointerDown={(e) => { if (e.target === e.currentTarget) setForkDialog(null); }}
-        >
-          <div className="w-[340px] rounded-2xl border border-th-border bg-th-panel shadow-2xl p-5 flex flex-col gap-4">
-            <div className="flex items-center gap-2.5">
-              <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span className="text-sm font-semibold text-th-text">Fork to new chat</span>
-            </div>
-
-            <p className="text-[11px] text-th-muted leading-relaxed -mt-1">
-              A new conversation will be created from this point. Give it a name or press{' '}
-              <kbd className="px-1 py-0.5 rounded bg-th-surface text-th-text-2 font-mono text-[10px] border border-th-border">Enter</kbd>{' '}
-              to use the default.
-            </p>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] uppercase tracking-wide text-th-faint">Chat name</label>
-              <input
-                ref={forkInputRef}
-                type="text"
-                value={forkName}
-                onChange={(e) => setForkName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); confirmFork(); }
-                  if (e.key === 'Escape') setForkDialog(null);
-                }}
-                placeholder={forkDialog.defaultName}
-                className="w-full bg-th-input border border-th-border rounded-lg px-3 py-2 text-sm text-th-text placeholder:text-th-faint focus:outline-none focus:border-emerald-500/60 transition-colors"
-              />
-            </div>
-
-            <div className="flex gap-2 justify-end">
-              <button
-                onClick={() => setForkDialog(null)}
-                className="px-3 py-1.5 text-[11px] rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmFork}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30 transition-colors cursor-pointer font-medium"
-              >
-                <GitFork className="w-3.5 h-3.5" />
-                {forkName.trim() ? 'Fork' : `Fork as "${forkDialog.defaultName.slice(0, 28)}…"`}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {/* Fork confirmation dialog */}
+      {forkDialog && (
+        <ForkDialog
+          defaultName={forkDialog.defaultName}
+          onConfirm={(name) => {
+            onForkBranch?.(forkDialog.messageId, name);
+            setForkDialog(null);
+          }}
+          onCancel={() => setForkDialog(null)}
+        />
       )}
 
       <BranchDiagram

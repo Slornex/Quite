@@ -12,6 +12,7 @@ import {
   Pencil,
   AlertTriangle,
 } from 'lucide-react';
+import { ConfirmDialog } from './common/ConfirmDialog';
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 480;
@@ -405,39 +406,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Warning Popup for Delete Confirmation */}
       {deleteWarningConv && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => setDeleteWarningConv(null)}
-        >
-          <div
-            className="bg-th-panel border border-th-border w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2.5 mb-2 text-amber-500">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <h3 className="text-sm font-semibold text-th-text">Delete Chat?</h3>
-            </div>
-            <p className="text-xs text-th-muted leading-relaxed mb-5">
-              Are you sure you want to delete <span className="text-th-text font-medium">"{deleteWarningConv.title || 'Untitled Chat'}"</span>? This action cannot be undone and all conversation branches will be lost.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteWarningConv(null)}
-                className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="px-3 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-500 transition-colors font-medium shadow cursor-pointer"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          zIndex={70}
+          title={
+            <span className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+              Delete Chat?
+            </span>
+          }
+          message={
+            <>
+              Are you sure you want to delete{' '}
+              <span className="text-th-text font-medium">
+                "{deleteWarningConv.title || 'Untitled Chat'}"
+              </span>
+              ? This action cannot be undone and all conversation branches will be
+              lost.
+            </>
+          }
+          confirmLabel="Delete"
+          onCancel={() => setDeleteWarningConv(null)}
+          onConfirm={handleConfirmDelete}
+        />
       )}
     </>
   );
