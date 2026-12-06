@@ -56,6 +56,8 @@ export interface ShortcutConfig {
   openSettings: string;
   newChat: string;
   toggleMap: string;
+  compress: string;
+  searchChats: string;
 }
 
 export interface SystemRole {

@@ -31,6 +31,8 @@ interface SidebarProps {
   onToggleOpen: () => void;
   /** Compact mode: render as a floating overlay drawer instead of pushing content. */
   overlay?: boolean;
+  /** Increment to focus the search field (keyboard shortcut). */
+  searchFocusNonce?: number;
   settings: AppSettings;
 }
 
@@ -45,9 +47,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   onToggleOpen,
   overlay = false,
+  searchFocusNonce = 0,
   settings,
 }) => {
   const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   
   // Resizable width state
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -147,6 +151,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuState]);
+
+  // Focus the search field when the search shortcut fires. Deferred a frame
+  // so the overlay drawer has finished opening in compact mode.
+  useEffect(() => {
+    if (searchFocusNonce === 0) return;
+    const id = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [searchFocusNonce]);
 
   // Escape closes the overlay drawer.
   useEffect(() => {
@@ -269,6 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="relative no-drag">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-th-faint pointer-events-none" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

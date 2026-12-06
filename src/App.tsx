@@ -116,6 +116,10 @@ export default function App() {
     document.addEventListener('click', handleLinkClick);
     return () => document.removeEventListener('click', handleLinkClick);
   }, []);
+  const [searchFocusNonce, setSearchFocusNonce] = useState<number>(0);
+  // Latest compress action, refreshed every render so the keydown handler
+  // (registered once per settings change) never calls a stale closure.
+  const compressActionRef = useRef<() => void>(() => {});
   const [isCompact, setIsCompact] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT
   );
@@ -637,6 +641,20 @@ export default function App() {
         if (isSettingsOpen) return;
         e.preventDefault();
         setDiagramOpen((v) => !v);
+        return;
+      }
+
+      if (matchShortcut(e, sc.compress)) {
+        e.preventDefault();
+        compressActionRef.current();
+        return;
+      }
+
+      if (matchShortcut(e, sc.searchChats)) {
+        if (isSettingsOpen) return;
+        e.preventDefault();
+        setIsSidebarOpen(true);
+        setSearchFocusNonce((n) => n + 1);
         return;
       }
 
@@ -1286,6 +1304,13 @@ export default function App() {
     }
   };
 
+  // Keep the compress shortcut pointed at the latest handler.
+  useEffect(() => {
+    compressActionRef.current = () => {
+      void handleCompressConversation();
+    };
+  });
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-th-main text-th-text">
       <Sidebar
@@ -1306,6 +1331,7 @@ export default function App() {
         isOpen={isSidebarOpen}
         onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}
         overlay={isCompact}
+        searchFocusNonce={searchFocusNonce}
         settings={settings}
       />
 

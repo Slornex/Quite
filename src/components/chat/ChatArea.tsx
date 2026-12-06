@@ -678,9 +678,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               )}
             </div>
           </div>
-          <p className="text-[11px] text-center text-th-faint mt-2 select-none">
-            Quite can make mistakes. Verify important info.
-          </p>
         </div>
       </div>
 

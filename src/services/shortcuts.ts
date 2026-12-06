@@ -7,6 +7,8 @@ export const defaultShortcuts: ShortcutConfig = {
   openSettings: 'Ctrl+,',
   newChat: 'Ctrl+N',
   toggleMap: 'Ctrl+M',
+  compress: 'Ctrl+.',
+  searchChats: 'Ctrl+/',
 };
 
 const MODIFIER_KEYS = ['control', 'meta', 'alt', 'shift'];

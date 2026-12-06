@@ -14,6 +14,16 @@ export const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: 
     label: 'Conversation map',
     desc: 'Show or hide the branch map for this chat.',
   },
+  {
+    key: 'compress',
+    label: 'Compress conversation',
+    desc: 'Compress the active chat into a checkpoint.',
+  },
+  {
+    key: 'searchChats',
+    label: 'Search chats',
+    desc: 'Open the sidebar and jump to chat search.',
+  },
 ];
 
 interface ShortcutsTabProps {
