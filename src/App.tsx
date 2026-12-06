@@ -286,6 +286,36 @@ export default function App() {
     });
   };
 
+  // Live persistence: streamed deltas arrive many times per second, so we
+  // debounce writes to disk. The latest state always wins — nothing is lost
+  // if the app is closed mid-stream.
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPersistRef = useRef<{ convs: Conversation[]; settings: AppSettings } | null>(null);
+  const schedulePersist = useCallback((convs: Conversation[]) => {
+    pendingPersistRef.current = { convs, settings: settingsRef.current };
+    if (persistTimerRef.current !== null) return;
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) persistState(pending.convs, pending.settings);
+    }, 800);
+  }, []);
+
+  // Flush any pending write on unmount so the last delta isn't lost.
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) persistState(pending.convs, pending.settings);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const activeConversation = conversations.find((c) => c.id === activeId);
 
   // Everything the user can see: the path from the root to the active leaf.
@@ -746,6 +776,8 @@ export default function App() {
 
     setConversations(updatedConvs);
     conversationsRef.current = updatedConvs;
+    // Persist right away — the user message must survive a crash mid-stream.
+    persistState(updatedConvs, settingsRef.current);
     setInput('');
     setIsLoading(true);
 
@@ -753,8 +785,8 @@ export default function App() {
     streamAbortRef.current = abortController;
 
     const flusher = createTextFlusher((text) => {
-      setConversations((prev) =>
-        prev.map((c) => {
+      setConversations((prev) => {
+        const next = prev.map((c) => {
           if (c.id !== targetConv!.id) return c;
           return {
             ...c,
@@ -762,8 +794,12 @@ export default function App() {
               m.id === assistantPlaceholderId ? { ...m, content: text } : m
             ),
           };
-        })
-      );
+        });
+        // Live-save streamed content (debounced) and keep the ref current.
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
     });
 
     let accumulatedContent = '';
@@ -822,7 +858,6 @@ export default function App() {
       } else {
         console.error('Chat error:', err);
         setErrorMessage(err.message || 'Failed to send message. Please check provider and API key.');
-        addToast('error', err.message || 'Failed to send message.');
         dropAssistantNode(targetConv.id, assistantPlaceholderId);
       }
     } finally {
@@ -876,14 +911,15 @@ export default function App() {
     );
     conversationsRef.current = convsWithReply;
     setConversations(convsWithReply);
+    persistState(convsWithReply, settingsRef.current);
 
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
     let accumulatedContent = '';
 
     const flusher = createTextFlusher((text) => {
-      setConversations((prev) =>
-        prev.map((c) =>
+      setConversations((prev) => {
+        const next = prev.map((c) =>
           c.id !== conv.id
             ? c
             : {
@@ -893,8 +929,11 @@ export default function App() {
                   m.id === replyId ? { ...m, content: text } : m
                 ),
               }
-        )
-      );
+        );
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
     });
 
     try {
@@ -918,7 +957,6 @@ export default function App() {
         commitAssistantReply(conv.id, replyId, accumulatedContent);
       } else {
         setErrorMessage(err.message || 'Failed to regenerate response.');
-        addToast('error', err.message || 'Failed to regenerate response.');
         dropAssistantNode(conv.id, replyId);
       }
     } finally {
@@ -992,6 +1030,7 @@ export default function App() {
     );
     conversationsRef.current = convsWithEdit;
     setConversations(convsWithEdit);
+    persistState(convsWithEdit, settingsRef.current);
     setIsLoading(true);
     setErrorMessage(null);
 
@@ -1000,8 +1039,8 @@ export default function App() {
     let accumulatedContent = '';
 
     const flusher = createTextFlusher((streamText) => {
-      setConversations((prev) =>
-        prev.map((c) =>
+      setConversations((prev) => {
+        const next = prev.map((c) =>
           c.id !== conv.id
             ? c
             : {
@@ -1010,8 +1049,11 @@ export default function App() {
                   m.id === newAssistant.id ? { ...m, content: streamText } : m
                 ),
               }
-        )
-      );
+        );
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
     });
 
     try {
@@ -1036,7 +1078,6 @@ export default function App() {
         commitAssistantReply(conv.id, newAssistant.id, accumulatedContent);
       } else {
         setErrorMessage(err.message || 'Failed to regenerate response.');
-        addToast('error', err.message || 'Failed to regenerate response.');
         // Roll back both new nodes so the edited message stays the branch tip.
         const next = conversationsRef.current.map((c) => {
           if (c.id !== conv.id) return c;
@@ -1226,7 +1267,6 @@ export default function App() {
       console.error('Compression error:', err);
       const msg = err?.message || 'Failed to compress conversation.';
       setErrorMessage(msg);
-      addToast('error', msg);
     } finally {
       setIsCompressing(false);
     }
@@ -1384,8 +1424,8 @@ export default function App() {
         </Modal>
       )}
 
-      {toasts.map((t) => (
-        <Toast key={t.id} toast={t} onDismiss={dismissToast} />
+      {toasts.map((t, i) => (
+        <Toast key={t.id} toast={t} onDismiss={dismissToast} delay={i * 70} />
       ))}
     </div>
   );

@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, X } from 'lucide-react';
+import { AlertCircle, CheckCircle, Info, X } from 'lucide-react';
 
 export interface ToastData {
   id: string;
@@ -7,29 +7,40 @@ export interface ToastData {
   text: string;
 }
 
-const COLORS: Record<ToastData['type'], string> = {
-  success: 'bg-emerald-900/90 border-emerald-500/40 text-emerald-100',
-  info: 'bg-blue-900/90 border-blue-500/40 text-blue-100',
-  warn: 'bg-amber-900/90 border-amber-500/40 text-amber-100',
-  error: 'bg-rose-900/90 border-rose-500/40 text-rose-100',
+const ICONS: Record<ToastData['type'], React.ReactNode> = {
+  success: <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />,
+  info: <Info className="w-4 h-4 text-sky-500 shrink-0" />,
+  warn: <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />,
+  error: <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />,
 };
 
-export const Toast: React.FC<{ toast: ToastData; onDismiss: (id: string) => void }> = ({
-  toast,
-  onDismiss,
-}) => (
+const ACCENTS: Record<ToastData['type'], string> = {
+  success: 'before:bg-emerald-500',
+  info: 'before:bg-sky-500',
+  warn: 'before:bg-amber-500',
+  error: 'before:bg-rose-500',
+};
+
+export const Toast: React.FC<{
+  toast: ToastData;
+  onDismiss: (id: string) => void;
+  /** Stagger delay (ms) so stacked toasts cascade in smoothly. */
+  delay?: number;
+}> = ({ toast, onDismiss, delay = 0 }) => (
   <div
-    className={`fixed bottom-4 left-4 z-50 px-4 py-3 rounded-lg border text-sm font-medium shadow-lg backdrop-blur-sm animate-in fade-in slide-in-from-bottom-2 duration-300 ${COLORS[toast.type]}`}
+    style={delay ? { animationDelay: `${delay}ms` } : undefined}
+    className={`toast-enter fixed bottom-4 left-4 z-50 min-w-[240px] max-w-sm pl-4 pr-3 py-2.5 rounded-xl border border-th-border bg-th-elevated/95 backdrop-blur-md shadow-xl shadow-black/20 text-sm text-th-text relative overflow-hidden before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] ${ACCENTS[toast.type]}`}
   >
-    <div className="flex items-center gap-2">
-      <CheckCircle className="w-4 h-4 shrink-0" />
-      <span>{toast.text}</span>
+    <div className="flex items-center gap-2.5">
+      {ICONS[toast.type]}
+      <span className="flex-1 leading-snug">{toast.text}</span>
       <button
         type="button"
         onClick={() => onDismiss(toast.id)}
-        className="ml-auto shrink-0 opacity-70 hover:opacity-100"
+        className="shrink-0 p-1 -m-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+        aria-label="Dismiss"
       >
-        <X className="w-3 h-3" />
+        <X className="w-3.5 h-3.5" />
       </button>
     </div>
   </div>
