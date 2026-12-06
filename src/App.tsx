@@ -3,7 +3,7 @@ import { Conversation, AppSettings, AppUpdateState, ChatMessage, EndpointConfig,
 import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
 import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
-import { applyTheme } from './services/themes';
+import { applyTheme, applyUiPreferences, resolveThemeId } from './services/themes';
 import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
 import {
   compareVersions,
@@ -78,8 +78,18 @@ export default function App() {
 
   // Apply active theme to <html> and native window titlebar
   useEffect(() => {
-    applyTheme(settings.theme);
-  }, [settings.theme]);
+    applyTheme(resolveThemeId(settings.theme, settings.themeMode));
+    applyUiPreferences(settings);
+  }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText]);
+
+  // 'auto' mode follows live OS light/dark switches too.
+  useEffect(() => {
+    if (settings.themeMode !== 'auto') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme(resolveThemeId(settings.theme, 'auto'));
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [settings.themeMode, settings.theme]);
 
   // Open all external http/https links in the user's default browser
   useEffect(() => {

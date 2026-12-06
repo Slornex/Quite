@@ -1,27 +1,140 @@
 import React from 'react';
-import { Check, Moon, Sun } from 'lucide-react';
-import { ThemeId } from '../../../types';
-import { THEMES } from '../../../services/themes';
+import { Check, Moon, Sun, MonitorSmartphone, Type, Contrast } from 'lucide-react';
+import { FontId, ThemeId, ThemeMode } from '../../../types';
+import { FONTS, THEMES } from '../../../services/themes';
 
 interface AppearanceTabProps {
   theme?: ThemeId;
+  themeMode?: ThemeMode;
+  fontFamily?: FontId;
+  highContrastText?: boolean;
   onThemeSelect: (themeId: ThemeId) => void;
+  onThemeModeSelect: (mode: ThemeMode) => void;
+  onFontSelect: (fontId: FontId) => void;
+  onHighContrastToggle: (enabled: boolean) => void;
 }
+
+const MODES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
+  { id: 'auto', label: 'Auto', icon: <MonitorSmartphone className="w-3.5 h-3.5" /> },
+  { id: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" /> },
+  { id: 'light', label: 'Light', icon: <Sun className="w-3.5 h-3.5" /> },
+];
 
 export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   theme,
+  themeMode = 'auto',
+  fontFamily = 'default',
+  highContrastText = false,
   onThemeSelect,
+  onThemeModeSelect,
+  onFontSelect,
+  onHighContrastToggle,
 }) => {
+  // Which scheme's themes to show: pinned modes filter, auto shows both.
+  const visibleModes: ('dark' | 'light')[] =
+    themeMode === 'auto' ? ['dark', 'light'] : [themeMode];
+
   return (
     <div className="flex flex-col gap-6">
       <div>
         <h3 className="text-sm font-semibold text-th-text mb-1">Appearance</h3>
         <p className="text-xs text-th-muted">
-          Choose a theme for your workspace. Changes preview immediately.
+          Choose a theme, font, and readability options for your workspace.
         </p>
       </div>
 
-      {(['dark', 'light'] as const).map((mode) => (
+      {/* Color scheme: Auto / Dark / Light */}
+      <div className="flex flex-col gap-2">
+        <label className="text-[10px] text-th-faint font-medium uppercase tracking-wider">
+          Color scheme
+        </label>
+        <div className="flex gap-1.5 p-1 bg-th-panel border border-th-border rounded-xl w-fit">
+          {MODES.map((m) => {
+            const active = themeMode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onThemeModeSelect(m.id)}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-th-surface text-th-text shadow-sm border border-th-border-strong'
+                    : 'text-th-muted hover:text-th-text border border-transparent'
+                }`}
+              >
+                {m.icon}
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-th-faint">
+          {themeMode === 'auto'
+            ? 'Follows your operating system light/dark setting.'
+            : themeMode === 'dark'
+              ? 'Always use a dark theme.'
+              : 'Always use a light theme.'}
+        </p>
+      </div>
+
+      {/* Font family */}
+      <div className="flex flex-col gap-2">
+        <label className="flex items-center gap-1.5 text-[10px] text-th-faint font-medium uppercase tracking-wider">
+          <Type className="w-3 h-3" />
+          Font
+        </label>
+        <div className="flex gap-1.5 p-1 bg-th-panel border border-th-border rounded-xl w-fit">
+          {FONTS.map((f) => {
+            const active = fontFamily === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => onFontSelect(f.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-th-surface text-th-text shadow-sm border border-th-border-strong'
+                    : 'text-th-muted hover:text-th-text border border-transparent'
+                }`}
+                style={{ fontFamily: f.stack }}
+              >
+                {f.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* High contrast text */}
+      <div className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Contrast className="w-4 h-4 text-th-muted shrink-0" />
+          <div>
+            <p className="text-sm text-th-text font-medium">High contrast text</p>
+            <p className="text-[11px] text-th-faint mt-0.5">
+              Boosts text contrast for easier readability.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={highContrastText}
+          onClick={() => onHighContrastToggle(!highContrastText)}
+          className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
+            highContrastText ? 'bg-emerald-500' : 'bg-th-elevated'
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+              highContrastText ? 'translate-x-5' : ''
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Theme picker */}
+      {visibleModes.map((mode) => (
         <div key={mode} className="flex flex-col gap-2.5">
           <label className="flex items-center gap-1.5 text-[10px] text-th-faint font-medium uppercase tracking-wider">
             {mode === 'dark' ? (

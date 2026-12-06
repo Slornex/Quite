@@ -1,4 +1,4 @@
-import { ThemeId } from '../types';
+import { FontId, ThemeId, ThemeMode } from '../types';
 
 export interface ThemeOption {
   id: ThemeId;
@@ -29,126 +29,117 @@ export const THEMES: ThemeOption[] = [
     },
   },
   {
-    id: 'forest',
-    name: 'Forest',
-    description: 'Deep pine greens with crisp emerald accents.',
+    id: 'graphite',
+    name: 'Graphite',
+    description: 'Cool neutral slate with a calm sky-blue accent.',
     mode: 'dark',
     preview: {
-      bg: '#101915',
-      sidebar: '#0a110e',
-      surface: '#192821',
-      userBubble: '#1c3d2f',
-      accent: '#10b981',
+      bg: '#15171d',
+      sidebar: '#0f1116',
+      surface: '#222733',
+      userBubble: '#2b3550',
+      accent: '#60a5fa',
     },
   },
   {
-    id: 'sky',
-    name: 'Sky',
-    description: 'Twilight slate-blue with bright sky highlights.',
+    id: 'aurora',
+    name: 'Aurora',
+    description: 'Deep indigo night with soft violet highlights.',
     mode: 'dark',
     preview: {
-      bg: '#0f1722',
-      sidebar: '#090f17',
-      surface: '#182536',
-      userBubble: '#1e3a5f',
-      accent: '#38bdf8',
-    },
-  },
-  {
-    id: 'midnight',
-    name: 'Midnight',
-    description: 'Rich indigo-violet with soft lavender glow.',
-    mode: 'dark',
-    preview: {
-      bg: '#13131f',
-      sidebar: '#0c0c15',
-      surface: '#1e1e30',
-      userBubble: '#312e81',
+      bg: '#101223',
+      sidebar: '#0a0c1a',
+      surface: '#1d2140',
+      userBubble: '#33306b',
       accent: '#a78bfa',
-    },
-  },
-  {
-    id: 'ocean',
-    name: 'Ocean',
-    description: 'Abyssal deep-sea teal with cyan accents.',
-    mode: 'dark',
-    preview: {
-      bg: '#0d181c',
-      sidebar: '#081014',
-      surface: '#15272e',
-      userBubble: '#155e75',
-      accent: '#22d3ee',
-    },
-  },
-  {
-    id: 'sunset',
-    name: 'Sunset',
-    description: 'Warm plum dusk with vibrant rose highlights.',
-    mode: 'dark',
-    preview: {
-      bg: '#1a1216',
-      sidebar: '#120b0e',
-      surface: '#281b21',
-      userBubble: '#6b2137',
-      accent: '#fb7185',
-    },
-  },
-  {
-    id: 'espresso',
-    name: 'Espresso',
-    description: 'Warm roasted coffee tones with amber gold.',
-    mode: 'dark',
-    preview: {
-      bg: '#191512',
-      sidebar: '#110e0c',
-      surface: '#28211c',
-      userBubble: '#573c26',
-      accent: '#f59e0b',
-    },
-  },
-  {
-    id: 'nord',
-    name: 'Nord',
-    description: 'Modern Arctic frost slate with cool ice blue.',
-    mode: 'dark',
-    preview: {
-      bg: '#2e3440',
-      sidebar: '#242933',
-      surface: '#3b4252',
-      userBubble: '#434c5e',
-      accent: '#88c0d0',
-    },
-  },
-  {
-    id: 'sky-light',
-    name: 'Sky Breeze',
-    description: 'Crisp airy daylight with clear sky blue.',
-    mode: 'light',
-    preview: {
-      bg: '#f4f8fc',
-      sidebar: '#e8f0f8',
-      surface: '#ffffff',
-      userBubble: '#0284c7',
-      accent: '#0284c7',
     },
   },
   {
     id: 'light',
     name: 'Paper',
-    description: 'Minimalist warm-white light workspace.',
+    description: 'Warm minimal light workspace with indigo accents.',
     mode: 'light',
     preview: {
-      bg: '#fafafa',
-      sidebar: '#f1f1f4',
+      bg: '#f7f7f9',
+      sidebar: '#efeff3',
       surface: '#ffffff',
-      userBubble: '#18181b',
-      accent: '#059669',
+      userBubble: '#e0e7ff',
+      accent: '#4f46e5',
+    },
+  },
+  {
+    id: 'breeze',
+    name: 'Breeze',
+    description: 'Crisp cool daylight with clear sky-blue accents.',
+    mode: 'light',
+    preview: {
+      bg: '#f2f6fa',
+      sidebar: '#e9f0f7',
+      surface: '#ffffff',
+      userBubble: '#d7e6fb',
+      accent: '#0284c7',
     },
   },
 ];
 
+export const FONTS: { id: FontId; name: string; stack: string }[] = [
+  {
+    id: 'default',
+    name: 'System',
+    stack: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
+  },
+  {
+    id: 'serif',
+    name: 'Serif',
+    stack: "Georgia, 'Times New Roman', 'Iowan Old Style', serif",
+  },
+  {
+    id: 'mono',
+    name: 'Mono',
+    stack: "ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace",
+  },
+];
+
+export function isThemeId(value: unknown): value is ThemeId {
+  return THEMES.some((t) => t.id === value);
+}
+
+function themeModeOf(id: ThemeId): 'dark' | 'light' {
+  return THEMES.find((t) => t.id === id)?.mode ?? 'dark';
+}
+
+function systemPrefersDark(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+}
+
+/**
+ * Resolves the theme actually applied for the given settings. 'auto' follows
+ * the OS and falls back to the closest matching theme; an explicit mode pins
+ * the scheme (switching to the default theme of that mode when needed).
+ */
+export function resolveThemeId(
+  theme: ThemeId | undefined,
+  mode: ThemeMode | undefined
+): ThemeId {
+  const selected: ThemeId = isThemeId(theme) ? theme : 'dark';
+  const selectedMode = themeModeOf(selected);
+
+  if (!mode || mode === 'auto') {
+    if (!mode) return selected; // legacy settings: honour the stored theme
+    const dark = systemPrefersDark();
+    if (dark) return selectedMode === 'dark' ? selected : 'dark';
+    return selectedMode === 'light' ? selected : 'light';
+  }
+  if (mode === 'dark') return selectedMode === 'dark' ? selected : 'dark';
+  return selectedMode === 'light' ? selected : 'light';
+}
+
 export function applyTheme(themeId?: ThemeId) {
-  const id = themeId || 'dark';
+  const id = isThemeId(themeId) ? themeId : 'dark';
   const root = document.documentElement;
   root.setAttribute('data-theme', id);
 
@@ -161,5 +152,23 @@ export function applyTheme(themeId?: ThemeId) {
       symbolColor,
       backgroundColor: mainBg,
     });
+  }
+}
+
+/** Applies UI-level preferences that live beside the color theme. */
+export function applyUiPreferences({
+  fontFamily,
+  highContrastText,
+}: {
+  fontFamily?: FontId;
+  highContrastText?: boolean;
+}) {
+  const root = document.documentElement;
+  const font = FONTS.find((f) => f.id === fontFamily)?.stack ?? FONTS[0].stack;
+  root.style.setProperty('--th-font', font);
+  if (highContrastText) {
+    root.setAttribute('data-contrast', 'high');
+  } else {
+    root.removeAttribute('data-contrast');
   }
 }

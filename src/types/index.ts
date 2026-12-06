@@ -86,17 +86,12 @@ export interface CompressionSettings {
   autoCompressThreshold?: number;
 }
 
-export type ThemeId =
-  | 'dark'
-  | 'forest'
-  | 'sky'
-  | 'midnight'
-  | 'ocean'
-  | 'sunset'
-  | 'espresso'
-  | 'nord'
-  | 'sky-light'
-  | 'light';
+export type ThemeId = 'dark' | 'graphite' | 'aurora' | 'light' | 'breeze';
+
+/** auto = follow the OS; dark/light = pinned scheme. */
+export type ThemeMode = 'auto' | 'dark' | 'light';
+
+export type FontId = 'default' | 'serif' | 'mono';
 
 export interface AppSettings {
   endpoints: EndpointConfig[];
@@ -104,6 +99,11 @@ export interface AppSettings {
   systemRoles: SystemRole[];
   defaultSystemRoleId?: string;
   theme: ThemeId;
+  /** Color-scheme preference; 'auto' follows the OS. Defaults to 'auto'. */
+  themeMode?: ThemeMode;
+  fontFamily?: FontId;
+  /** Boosts text contrast for readability. */
+  highContrastText?: boolean;
   shortcuts?: ShortcutConfig;
   compression?: CompressionSettings;
 }

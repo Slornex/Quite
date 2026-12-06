@@ -2,6 +2,7 @@ import { DatabaseSchema, AppSettings, CompressionSettings, CompressionStyle, Con
 import { sessionKeys } from './keyStore';
 import { defaultShortcuts } from './shortcuts';
 import { migrateConversation } from './branches';
+import { isThemeId } from './themes';
 
 const STORAGE_KEY = 'quite_offline_backup';
 
@@ -82,6 +83,9 @@ Your goal: be someone people enjoy talking to, because you are helpful, honest, 
   ],
   defaultSystemRoleId: 'sys-1',
   theme: 'dark',
+  themeMode: 'auto',
+  fontFamily: 'default',
+  highContrastText: false,
   shortcuts: defaultShortcuts,
   compression: defaultCompressionSettings,
 };
@@ -122,6 +126,16 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
     ...settings,
     endpoints: Array.isArray(settings.endpoints) ? settings.endpoints : [],
     systemRoles: settings.systemRoles ?? defaultSettings.systemRoles,
+    theme: isThemeId(settings.theme) ? settings.theme : 'dark',
+    themeMode:
+      settings.themeMode === 'dark' || settings.themeMode === 'light'
+        ? settings.themeMode
+        : 'auto',
+    fontFamily:
+      settings.fontFamily === 'serif' || settings.fontFamily === 'mono'
+        ? settings.fontFamily
+        : 'default',
+    highContrastText: Boolean(settings.highContrastText),
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   };
