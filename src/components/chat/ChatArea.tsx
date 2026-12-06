@@ -315,8 +315,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   };
   const commitEdit = (m: ChatMessage) => {
     const trimmed = editText.trim();
-    // Unchanged text would resubmit an identical prompt; empty text is a cancel.
-    if (!trimmed || trimmed === m.content.trim()) {
+    // Empty text is a cancel; identical text resubmits as a new branch.
+    if (!trimmed) {
       cancelEdit();
       return;
     }
@@ -505,6 +505,26 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                             isUser ? 'right-1' : 'left-1'
                           }`}
                         >
+                          {canSwap && (
+                            <div className="flex items-center gap-0.5 mr-1 pr-1.5 border-r border-th-border">
+                              <ActionButton
+                                onClick={() => onChangeVariant?.(m.id, -1)}
+                                title="Previous branch"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </ActionButton>
+                              <span className="text-[11px] font-mono text-th-muted px-0.5 select-none">
+                                {sibling!.index + 1}/{sibling!.total}
+                              </span>
+                              <ActionButton
+                                onClick={() => onChangeVariant?.(m.id, 1)}
+                                title="Next branch"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </ActionButton>
+                            </div>
+                          )}
+
                           <ActionButton
                             onClick={() => handleCopy(m.id, m.content)}
                             title={isCopied ? 'Copied' : 'Copy'}
@@ -548,26 +568,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                                 className={`w-3.5 h-3.5 ${m.isCheckpoint ? 'text-sky-400 fill-current' : ''}`}
                               />
                             </ActionButton>
-                          )}
-
-                          {canSwap && (
-                            <div className="flex items-center gap-0.5 ml-1 pl-1.5 border-l border-th-border">
-                              <ActionButton
-                                onClick={() => onChangeVariant?.(m.id, -1)}
-                                title="Previous branch"
-                              >
-                                <ChevronLeft className="w-3.5 h-3.5" />
-                              </ActionButton>
-                              <span className="text-[11px] font-mono text-th-muted px-0.5 select-none">
-                                {sibling!.index + 1}/{sibling!.total}
-                              </span>
-                              <ActionButton
-                                onClick={() => onChangeVariant?.(m.id, 1)}
-                                title="Next branch"
-                              >
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </ActionButton>
-                            </div>
                           )}
                         </div>
                       )}

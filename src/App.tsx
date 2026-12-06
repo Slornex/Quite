@@ -949,8 +949,6 @@ export default function App() {
 
     const target = conv.messages.find((m) => m.id === messageId);
     if (!target || target.role !== 'user') return;
-    // Resubmitting identical text would burn an API call for nothing.
-    if (target.content.trim() === text) return;
 
     const parentId = target.parentId ?? null;
     const contextBefore = getPathTo(conv.messages, parentId);
