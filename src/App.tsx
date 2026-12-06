@@ -56,6 +56,8 @@ function createTextFlusher(apply: (text: string) => void) {
   };
 }
 
+const COMPACT_BREAKPOINT = 900;
+
 export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -82,6 +84,14 @@ export default function App() {
     applyUiPreferences(settings);
   }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText]);
 
+  // Track compact (narrow window) mode: below the breakpoint the sidebar
+  // becomes an overlay drawer so the chat keeps the full width.
+  useEffect(() => {
+    const onResize = () => setIsCompact(window.innerWidth < COMPACT_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   // 'auto' mode follows live OS light/dark switches too.
   useEffect(() => {
     if (settings.themeMode !== 'auto') return;
@@ -106,7 +116,12 @@ export default function App() {
     document.addEventListener('click', handleLinkClick);
     return () => document.removeEventListener('click', handleLinkClick);
   }, []);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [isCompact, setIsCompact] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT
+  );
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' ? window.innerWidth >= COMPACT_BREAKPOINT : true
+  );
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
@@ -1279,13 +1294,18 @@ export default function App() {
         onSelectConversation={(id) => {
           setActiveId(id);
           setErrorMessage(null);
+          if (isCompact) setIsSidebarOpen(false);
         }}
-        onNewChat={handleNewChat}
+        onNewChat={() => {
+          handleNewChat();
+          if (isCompact) setIsSidebarOpen(false);
+        }}
         onDeleteConversation={handleDeleteConversation}
         onRenameConversation={handleRenameConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isOpen={isSidebarOpen}
         onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}
+        overlay={isCompact}
         settings={settings}
       />
 

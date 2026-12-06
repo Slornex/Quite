@@ -29,6 +29,8 @@ interface SidebarProps {
   onOpenSettings: () => void;
   isOpen: boolean;
   onToggleOpen: () => void;
+  /** Compact mode: render as a floating overlay drawer instead of pushing content. */
+  overlay?: boolean;
   settings: AppSettings;
 }
 
@@ -42,6 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   isOpen,
   onToggleOpen,
+  overlay = false,
   settings,
 }) => {
   const [query, setQuery] = useState('');
@@ -99,6 +102,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [sidebarWidth]);
 
   // Menu state: convId and coordinates (either button-anchored or mouse click for right-click)
+  // In overlay mode the drawer floats above the chat — cap its width so a
+  // previously-resized wide sidebar can't cover nearly the whole window.
+  const drawerWidth = overlay
+    ? Math.min(sidebarWidth, Math.max(220, Math.floor(window.innerWidth * 0.78)))
+    : sidebarWidth;
+
   const [menuState, setMenuState] = useState<{
     convId: string;
     x: number;
@@ -138,6 +147,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuState]);
+
+  // Escape closes the overlay drawer.
+  useEffect(() => {
+    if (!overlay || !isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onToggleOpen();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlay, isOpen, onToggleOpen]);
 
   // Focus rename input on start
   useEffect(() => {
@@ -192,18 +211,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
+      {/* Backdrop for overlay (compact) mode — click to dismiss the drawer. */}
+      {overlay && isOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] animate-in fade-in duration-200"
+          onClick={onToggleOpen}
+        />
+      )}
       <aside
-        style={{ width: isOpen ? `${sidebarWidth}px` : '0px' }}
-        className={`relative h-[calc(100vh-1rem)] my-2 bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity] ease-in-out ${
+        style={{ width: isOpen ? `${drawerWidth}px` : '0px' }}
+        className={`bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity,transform] ease-in-out ${
           isResizing ? 'duration-0 select-none' : 'duration-300'
         } ${
-          isOpen
-            ? 'opacity-100 border-y border-r border-th-border-subtle rounded-r-2xl'
-            : 'opacity-0 border border-transparent pointer-events-none'
+          overlay
+            ? `fixed left-2 top-2 bottom-2 z-40 border border-th-border-subtle rounded-2xl shadow-2xl ${
+                isOpen ? 'opacity-100' : 'opacity-0 border-transparent pointer-events-none'
+              }`
+            : `relative h-[calc(100vh-1rem)] my-2 ${
+                isOpen
+                  ? 'opacity-100 border-y border-r border-th-border-subtle rounded-r-2xl'
+                  : 'opacity-0 border border-transparent pointer-events-none'
+              }`
         }`}
       >
         <div
-          style={{ width: `${sidebarWidth}px` }}
+          style={{ width: `${drawerWidth}px` }}
           className={`h-full flex flex-col justify-between overflow-hidden transition-opacity duration-200 ${
             isOpen ? 'opacity-100' : 'opacity-0'
           }`}
@@ -353,8 +385,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Resizer Handle */}
-        {isOpen && (
+        {/* Resizer Handle (hidden in overlay mode — width is fixed there) */}
+        {isOpen && !overlay && (
           <div
             onMouseDown={startResizing}
             title="Drag to resize sidebar"

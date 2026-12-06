@@ -81,7 +81,7 @@ const LoadingDot: React.FC<{ delay: number }> = ({ delay }) => (
   />
 );
 
-const LoadingIndicator: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+const LoadingIndicator: React.FC = () => {
   const [wordIndex, setWordIndex] = useState(0);
 
   useEffect(() => {
@@ -90,23 +90,6 @@ const LoadingIndicator: React.FC<{ compact?: boolean }> = ({ compact = false }) 
     }, 1800);
     return () => window.clearInterval(id);
   }, []);
-
-  if (compact) {
-    return (
-      <span className="flex items-center gap-1.5 select-none">
-        <span className="relative flex h-2 w-2 items-center justify-center">
-          <span className="loading-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400/40" />
-          <span className="relative inline-flex h-1 w-1 rounded-full bg-emerald-400" />
-        </span>
-        <span
-          key={wordIndex}
-          className="loading-word shimmer-text text-[10px] font-medium tracking-wide"
-        >
-          {LOADING_WORDS[wordIndex]}…
-        </span>
-      </span>
-    );
-  }
 
   return (
     <div className="flex items-center gap-2.5">
@@ -363,14 +346,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
-            {isLoading && (
-              <div
-                title="Generating response…"
-                className="flex items-center px-2.5 py-1 mr-1 rounded-full bg-th-surface border border-th-border shadow-sm"
-              >
-                <LoadingIndicator compact />
-              </div>
-            )}
             <button
               onClick={() => onDiagramOpenChange(true)}
               title="Open conversation map (Ctrl+M)"
