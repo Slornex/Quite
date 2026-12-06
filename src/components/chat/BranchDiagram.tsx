@@ -59,6 +59,9 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  // Node/edge glide transitions only arm after the first layout paints, so
+  // opening the map doesn't animate every node in from the origin.
+  const [layoutSettled, setLayoutSettled] = useState(false);
 
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(
     null
@@ -167,8 +170,15 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setPos({ x: 0, y: 0 });
+    setLayoutSettled(false);
+    // Arm glide transitions one frame after the first fit so nodes don't
+    // animate in from (0,0) on open — they pop instead.
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setLayoutSettled(true))
+    );
     const lastActive = [...messages].reverse().find((m) => activePathIds.has(m.id));
     setSelectedId(lastActive ? lastActive.id : messages.length ? messages[messages.length - 1].id : null);
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -354,7 +364,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         </div>
 
         {/* Graph */}
-        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main">
+        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main map-dot-grid">
           {layout.nodes.length === 0 ? (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-th-faint">
               No messages yet.
@@ -385,16 +395,24 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const dy = edge.y2 - edge.y1;
                   const cp1y = edge.y1 + dy * 0.35;
                   const cp2y = edge.y2 - dy * 0.35;
+                  const d = `M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`;
                   return (
                     <path
                       key={edge.id}
-                      d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`}
+                      d={d}
                       fill="none"
                       stroke={active ? 'var(--th-accent)' : 'var(--th-border-strong)'}
                       strokeWidth={active ? 2 : 1.5}
                       strokeLinecap="round"
                       opacity={active ? 0.95 : 0.65}
-                      style={{ transition: 'stroke 160ms ease, stroke-width 160ms ease' }}
+                      style={{
+                        // CSS `d` transitions the curve geometry itself, so
+                        // edges glide along with their nodes on layout changes.
+                        d: `path("${d}")`,
+                        transition: layoutSettled
+                          ? 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
+                          : 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
+                      }}
                     />
                   );
                 })}
@@ -410,7 +428,15 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   return (
                     <g
                       key={node.message.id}
-                      transform={`translate(${node.x} ${node.y})`}
+                      // CSS transform (not the attribute) so positions glide
+                      // smoothly when the layout reflows — e.g. a new reply
+                      // pushes sibling branches apart.
+                      style={{
+                        transform: `translate(${node.x}px, ${node.y}px)`,
+                        transition: layoutSettled
+                          ? 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)'
+                          : 'none',
+                      }}
                       className="cursor-pointer"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => setSelectedId(node.message.id)}
@@ -430,8 +456,24 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                       }
                       onPointerLeave={() => setHovered(null)}
                     >
+                      {/* Pop-in wrapper: scales around the node center without
+                          touching the positioned outer group. */}
+                      <g
+                        className="map-node-pop"
+                        style={{ animationDelay: `${Math.min(node.depth * 45, 450)}ms` }}
+                      >
                       {/* hit target */}
                       <circle r={14} fill="transparent" />
+
+                      {isSelected && (
+                        <circle
+                          className="map-node-ping"
+                          r={isCompressed ? 12 : 10}
+                          fill="none"
+                          stroke={isCompressed ? '#fbbf24' : '#34d399'}
+                          strokeWidth={1.5}
+                        />
+                      )}
 
                       {isFork && (
                         <circle
@@ -508,6 +550,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                           )}
                         </>
                       )}
+                      </g>
                     </g>
                   );
                 })}
@@ -572,6 +615,10 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               <span className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rotate-45 rounded-[1px] bg-amber-500" />
                 Compressed
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full border border-dashed border-zinc-500" />
+                Branch point
               </span>
             </div>
           )}

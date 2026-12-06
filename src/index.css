@@ -542,6 +542,64 @@ textarea,
   }
 }
 
+/* ── Conversation map (BranchDiagram) ─────────────────────────────── */
+
+/* Nodes pop in once when they first appear; depth-based delay is set
+   inline so deeper branches arrive slightly later. */
+@keyframes map-node-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.map-node-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-node-pop 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Soft ping ring on the selected node. */
+@keyframes map-node-ping {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.map-node-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-node-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Subtle dot grid behind the graph canvas. */
+.map-dot-grid {
+  background-image: radial-gradient(
+    circle,
+    var(--th-border-strong) 1px,
+    transparent 1px
+  );
+  background-size: 26px 26px;
+  background-position: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-node-pop,
+  .map-node-ping {
+    animation: none;
+  }
+}
+
 /* Consistent pointer + gentle hover feedback across the whole app. */
 button:not(:disabled),
 [role='button']:not([aria-disabled='true']) {
