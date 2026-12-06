@@ -49,7 +49,7 @@ export const SystemRoleSelector: React.FC<SystemRoleSelectorProps> = ({
       </button>
 
       {open && (
-        <div className="absolute bottom-full mb-2 left-0 w-64 max-w-[80vw] rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden">
+        <div className="absolute bottom-full mb-2 left-0 w-64 max-w-[80vw] rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="px-3 pt-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-th-faint border-b border-th-border select-none">
             System Role
           </div>

@@ -72,7 +72,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
       </button>
 
       {open && hasModels && (
-        <div className="absolute bottom-full mb-2 left-0 w-72 max-w-[80vw] rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden">
+        <div className="absolute bottom-full mb-2 left-0 w-72 max-w-[80vw] rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150">
           <div className="p-2 border-b border-th-border">
             <input
               autoFocus

@@ -61,7 +61,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-th-panel border border-th-border w-[460px] max-w-full rounded-2xl shadow-2xl overflow-hidden text-left"
+        className="bg-th-panel border border-th-border w-[460px] max-w-full rounded-2xl shadow-2xl overflow-hidden text-left animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

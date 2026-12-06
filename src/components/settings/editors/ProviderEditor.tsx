@@ -196,7 +196,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
     'w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-border-strong transition-colors';
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0 animate-in fade-in duration-200">
       {/* Editor header */}
       <div className="px-6 py-4 border-b border-th-border flex items-center justify-between shrink-0">
         <div className="flex items-center gap-3 min-w-0">

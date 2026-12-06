@@ -24,12 +24,12 @@ export const Modal: React.FC<ModalProps> = ({
   zIndex = 50,
 }) => (
   <div
-    className={`fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm ${backdropClassName}`}
+    className={`fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 ${backdropClassName}`}
     style={{ zIndex }}
     onClick={onClose}
   >
     <div
-      className={`bg-th-panel border border-th-border rounded-2xl shadow-2xl text-left ${panelClassName}`}
+      className={`bg-th-panel border border-th-border rounded-2xl shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200 ${panelClassName}`}
       onClick={(e) => e.stopPropagation()}
     >
       {children}

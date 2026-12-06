@@ -28,7 +28,7 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
       onClick={onClose}
     >
       <div
-        className="bg-th-panel border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+        className="bg-th-panel border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 mb-2 text-red-400">

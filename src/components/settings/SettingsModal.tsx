@@ -494,7 +494,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={requestClose}
     >
       <div
@@ -565,7 +565,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               canSave={canSaveProvider}
             />
           ) : (
-          <div className="flex-1 p-6 overflow-y-auto">
+          <div
+            key={providerDraft ? 'provider-editor' : currentTab}
+            className="flex-1 p-6 overflow-y-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
+          >
             {currentTab === 'endpoints' && (
               <ProvidersTab
                 endpoints={formData.endpoints}

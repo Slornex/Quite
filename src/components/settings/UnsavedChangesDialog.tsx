@@ -23,7 +23,7 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
       onClick={onBack}
     >
       <div
-        className="bg-th-panel border border-th-border w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
+        className="bg-th-panel border border-th-border w-[380px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         <h3 className="text-sm font-semibold text-th-text mb-2">Unsaved changes</h3>
