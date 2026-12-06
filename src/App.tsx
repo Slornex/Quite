@@ -653,8 +653,17 @@ export default function App() {
       if (matchShortcut(e, sc.searchChats)) {
         if (isSettingsOpen) return;
         e.preventDefault();
-        setIsSidebarOpen(true);
-        setSearchFocusNonce((n) => n + 1);
+        const searchEl = document.querySelector(
+          '[data-sidebar-search]'
+        ) as HTMLElement | null;
+        // Toggle: focused search means "close it" — blur and hide the sidebar.
+        if (searchEl && document.activeElement === searchEl) {
+          searchEl.blur();
+          setIsSidebarOpen(false);
+        } else {
+          setIsSidebarOpen(true);
+          setSearchFocusNonce((n) => n + 1);
+        }
         return;
       }
 

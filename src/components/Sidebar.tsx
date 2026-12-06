@@ -285,6 +285,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-th-faint pointer-events-none" />
               <input
                 ref={searchInputRef}
+                data-sidebar-search
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
