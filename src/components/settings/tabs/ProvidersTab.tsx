@@ -69,6 +69,9 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
                     : 'bg-th-elevated group-hover:bg-th-muted'
                 }`} />
                 <span className="truncate flex-1">{ep.name || 'Untitled'}</span>
+                <span className="text-[10px] font-mono text-th-faint shrink-0">
+                  {ep.models?.length ?? 0} {(ep.models?.length ?? 0) === 1 ? 'model' : 'models'}
+                </span>
               </div>
             ))}
           </div>

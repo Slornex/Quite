@@ -70,11 +70,16 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
                         ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.12)]'
                         : 'bg-th-elevated group-hover:bg-th-muted'
                     }`} />
-                    <div>
+                    <div className="min-w-0">
                       <span className="truncate block">{role.name}</span>
+                      <span className="block text-[10px] text-th-faint truncate mt-0.5 max-w-[220px]">
+                        {role.prompt?.trim()
+                          ? role.prompt.trim().slice(0, 60) + (role.prompt.trim().length > 60 ? '…' : '')
+                          : 'Empty prompt'}
+                      </span>
                       {role.isDefault && (
-                        <span className="text-[10px] text-emerald-400 font-medium mt-0.5">
-                          Default
+                        <span className="text-[10px] text-amber-400 font-medium mt-0.5 inline-flex items-center gap-1">
+                          ★ Default
                         </span>
                       )}
                     </div>

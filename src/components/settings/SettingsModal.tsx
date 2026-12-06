@@ -239,35 +239,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [dirty, formData, onSave, onClose]);
 
   // Esc steps back one level instead of dropping the whole modal.
+  // ArrowLeft/ArrowRight cycle the settings tabs for faster navigation.
   useEffect(() => {
     if (!isOpen) return;
+    const TAB_ORDER: SettingsTab[] = [
+      'endpoints',
+      'system',
+      'compression',
+      'appearance',
+      'shortcuts',
+      'about',
+    ];
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (recording) {
-        setRecording(null);
+      if (e.key === 'Escape') {
+        if (recording) {
+          setRecording(null);
+          return;
+        }
+        if (confirmReset) {
+          setConfirmReset(false);
+          return;
+        }
+        if (providerDiscardConfirm) {
+          setProviderDiscardConfirm(false);
+          return;
+        }
+        if (openProviderEditor) {
+          requestCloseProviderEditor();
+          return;
+        }
+        if (systemRoleDiscardConfirm) {
+          setSystemRoleDiscardConfirm(false);
+          return;
+        }
+        if (openSystemRoleEditor) {
+          requestCloseSystemRoleEditor();
+          return;
+        }
+        requestClose();
         return;
       }
-      if (confirmReset) {
-        setConfirmReset(false);
+
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      // Don't hijack arrows while typing in a field or recording a shortcut.
+      if (recording || openProviderEditor || openSystemRoleEditor) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
-      if (providerDiscardConfirm) {
-        setProviderDiscardConfirm(false);
-        return;
-      }
-      if (openProviderEditor) {
-        requestCloseProviderEditor();
-        return;
-      }
-      if (systemRoleDiscardConfirm) {
-        setSystemRoleDiscardConfirm(false);
-        return;
-      }
-      if (openSystemRoleEditor) {
-        requestCloseSystemRoleEditor();
-        return;
-      }
-      requestClose();
+      e.preventDefault();
+      setCurrentTab((tab) => {
+        const idx = TAB_ORDER.indexOf(tab);
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        return TAB_ORDER[(idx + delta + TAB_ORDER.length) % TAB_ORDER.length];
+      });
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -627,8 +658,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             isBuiltInDefaultRole={!!isBuiltInDefaultRole}
             name={editSystemRoleName}
             prompt={editSystemRolePrompt}
+            isDefault={activeSystemRole?.isDefault}
             onNameChange={setEditSystemRoleName}
             onPromptChange={setEditSystemRolePrompt}
+            onSetDefault={
+              activeSystemRoleId ? () => handleSetDefaultRole(activeSystemRoleId) : undefined
+            }
             onClose={requestCloseSystemRoleEditor}
             onSave={closeSystemRoleEditor}
             onDelete={() => {
