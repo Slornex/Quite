@@ -511,10 +511,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                           title={isUser ? 'Click to edit' : undefined}
                           className={`selectable-text text-sm whitespace-pre-wrap break-words transition-all duration-150 ${
                             isUser
-                              ? 'bg-th-user text-th-user-text border border-white/10 rounded-2xl rounded-br-sm px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:bg-th-user-hover'
+                              ? 'bg-th-user text-th-user-text rounded-3xl px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:brightness-110'
                               : isCompressed
                                 ? 'bg-th-surface/45 border border-th-border-subtle rounded-2xl px-4 py-3 text-th-text leading-[1.7] shadow-xs'
-                                : 'text-th-text px-1 py-1.5 leading-[1.7] min-h-[44px]'
+                                : 'text-th-text leading-[1.75] min-h-[44px]'
                           }`}
                         >
                           {isUser ? (

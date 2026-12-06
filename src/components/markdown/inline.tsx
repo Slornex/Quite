@@ -156,7 +156,7 @@ export function parseInline(
       if (boundaryOk && closeIdx !== -1 && closeIdx > i + 1) {
         flush();
         out.push(
-          <em key={`${keyBase}-e${k++}`} className="italic text-zinc-200">
+          <em key={`${keyBase}-e${k++}`} className="italic text-th-text">
             {parseInline(text.slice(i + 1, closeIdx), `${keyBase}-e${k}`, streaming)}
           </em>
         );
@@ -165,7 +165,7 @@ export function parseInline(
       }
       if (streaming && boundaryOk) {
         return openTail(
-          <em key={`${keyBase}-e${k++}`} className="italic text-zinc-200">
+          <em key={`${keyBase}-e${k++}`} className="italic text-th-text">
             {parseInline(text.slice(i + 1), `${keyBase}-e${k}`, false)}
           </em>
         );

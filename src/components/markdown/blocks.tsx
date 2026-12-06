@@ -33,9 +33,9 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
   }, [code, lang]);
 
   return (
-    <div className="group relative my-3 rounded-lg border border-th-border bg-th-code overflow-hidden shadow-xs transition-all">
+    <div className="group relative my-4 rounded-xl border border-th-border bg-th-code overflow-hidden shadow-sm transition-all">
       {/* Code Header Bar - Small & Aesthetic */}
-      <div className="flex items-center justify-between px-3 py-1 bg-th-code-header border-b border-th-border-subtle select-none text-[11px]">
+      <div className="flex items-center justify-between px-4 py-1.5 bg-th-code-header border-b border-th-border-subtle select-none text-[11px]">
         <div className="flex items-center gap-2 text-th-muted">
           <FileCode className="w-3 h-3 text-th-faint" />
           <span className="font-mono text-[10.5px] uppercase tracking-wider text-th-muted font-medium">
@@ -95,7 +95,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
           {renderBlocks(code)}
         </div>
       ) : (
-        <pre className="overflow-x-auto p-3 text-xs font-mono leading-relaxed bg-th-code">
+        <pre className="overflow-x-auto p-4 text-[13px] font-mono leading-relaxed bg-th-code">
           <code>{highlighted}</code>
         </pre>
       )}
@@ -326,7 +326,7 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
       blocks.push(
         <blockquote
           key={`b${key++}`}
-          className="my-3 border-l-2 border-th-border-strong pl-3.5 text-th-text-2 italic bg-th-surface/50 rounded-r-xl py-1.5 pr-3 leading-relaxed"
+          className="my-4 border-l-2 border-th-border-strong pl-4 text-th-text-2 italic bg-th-surface/50 rounded-r-xl py-2 pr-4 leading-[1.7]"
         >
           {renderBlocks(quoteLines.join('\n'))}
         </blockquote>
@@ -351,18 +351,18 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
         i++;
       }
       blocks.push(
-        <ul key={`b${key++}`} className="my-2.5 ml-1 space-y-1.5">
+        <ul key={`b${key++}`} className="my-3 ml-5 space-y-2">
           {items.map((item, idx) => (
-            <li key={idx} className="flex items-start gap-2 text-th-text pl-0.5 leading-relaxed">
+            <li key={idx} className="flex items-start gap-2.5 text-th-text leading-relaxed">
               {item.task ? (
                 <input
                   type="checkbox"
                   checked={item.task.checked}
                   readOnly
-                  className="mt-1 w-3.5 h-3.5 rounded border-th-border-strong bg-th-input cursor-default"
+                  className="mt-1.5 w-3.5 h-3.5 rounded border-th-border-strong bg-th-input cursor-default"
                 />
               ) : (
-                <span className="w-1.5 h-1.5 rounded-full bg-th-muted shrink-0 mt-2" />
+                <span className="w-1.5 h-1.5 rounded-full bg-th-muted shrink-0 mt-2.5" />
               )}
               <div className="flex-1 min-w-0">
                 {parseInline(item.text, `li${key}-${idx}`, streaming)}
@@ -385,9 +385,9 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
         i++;
       }
       blocks.push(
-        <ol key={`b${key++}`} className="my-2.5 ml-1 space-y-1.5">
+        <ol key={`b${key++}`} className="my-3 ml-5 space-y-2">
           {items.map((item, idx) => (
-            <li key={idx} className="flex items-start gap-2.5 text-th-text pl-0.5 leading-relaxed">
+            <li key={idx} className="flex items-start gap-2.5 text-th-text leading-relaxed">
               <span className="text-th-muted font-mono text-xs font-semibold shrink-0 mt-0.5 min-w-[1.2rem]">
                 {item.num}.
               </span>
@@ -410,7 +410,7 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
     }
     const paraKey = key++;
     blocks.push(
-      <p key={`b${paraKey}`} className="my-2 leading-relaxed first:mt-0 last:mb-0 text-th-text">
+      <p key={`b${paraKey}`} className="my-3 leading-[1.75] first:mt-0 last:mb-0 text-th-text">
         {para.map((ln, idx) => (
           <React.Fragment key={idx}>
             {idx > 0 && <br />}
