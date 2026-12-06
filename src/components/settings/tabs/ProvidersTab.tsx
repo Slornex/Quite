@@ -1,18 +1,15 @@
 import React from 'react';
-import { Plus, Check } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { EndpointConfig } from '../../../types';
 
 interface ProvidersTabProps {
   endpoints: EndpointConfig[];
-  /** Provider currently selected for new chats (settings.activeEndpointId). */
-  activeEndpointId?: string;
   onAddEndpoint: () => void;
   onOpenEndpoint: (ep: EndpointConfig) => void;
 }
 
 export const ProvidersTab: React.FC<ProvidersTabProps> = ({
   endpoints,
-  activeEndpointId,
   onAddEndpoint,
   onOpenEndpoint,
 }) => {
@@ -54,39 +51,20 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
         )}
         {endpoints.length > 0 && (
           <div className="space-y-2 p-2">
-            {endpoints.map((ep) => {
-              const isActive = ep.id === activeEndpointId;
-              return (
-                <div
-                  key={ep.id}
-                  onClick={() => onOpenEndpoint(ep)}
-                  className={`group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer ${
-                    isActive
-                      ? 'bg-th-surface/80 border-th-border-strong text-th-text shadow-sm'
-                      : 'bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text'
-                  }`}
-                >
-                  <span
-                    className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
-                      isActive
-                        ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.12)]'
-                        : 'bg-th-elevated group-hover:bg-th-muted'
-                    }`}
-                  />
-                  <span className="truncate flex-1">{ep.name || 'Untitled'}</span>
-                  {isActive && (
-                    <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-500 shrink-0">
-                      <Check className="w-3 h-3" strokeWidth={3} />
-                      Active
-                    </span>
-                  )}
-                  <span className="text-[10px] font-mono text-th-faint shrink-0">
-                    {ep.models?.length ?? 0}{' '}
-                    {(ep.models?.length ?? 0) === 1 ? 'model' : 'models'}
-                  </span>
-                </div>
-              );
-            })}
+            {endpoints.map((ep) => (
+              <div
+                key={ep.id}
+                onClick={() => onOpenEndpoint(ep)}
+                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text"
+              >
+                <span className="w-2.5 h-2.5 rounded-full shrink-0 transition-colors bg-th-elevated group-hover:bg-th-muted" />
+                <span className="truncate flex-1">{ep.name || 'Untitled'}</span>
+                <span className="text-[10px] font-mono text-th-faint shrink-0">
+                  {ep.models?.length ?? 0}{' '}
+                  {(ep.models?.length ?? 0) === 1 ? 'model' : 'models'}
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>

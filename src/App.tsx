@@ -658,7 +658,6 @@ export default function App() {
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     persistState(conversations, newSettings);
-    addToast('success', 'Settings saved.');
   };
 
   // Ask the active model for a short, human title on the first message.
@@ -1348,6 +1347,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         settings={settings}
         onSave={handleSaveSettings}
+        onNotify={(msg) => addToast('success', msg)}
         appVersion={appVersion}
         updateState={updateState}
         onCheckUpdates={handleCheckForUpdates}
@@ -1424,9 +1424,13 @@ export default function App() {
         </Modal>
       )}
 
-      {toasts.map((t, i) => (
-        <Toast key={t.id} toast={t} onDismiss={dismissToast} delay={i * 70} />
-      ))}
+      {toasts.length > 0 && (
+        <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 items-end pointer-events-none">
+          {toasts.map((t, i) => (
+            <Toast key={t.id} toast={t} onDismiss={dismissToast} delay={i * 70} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

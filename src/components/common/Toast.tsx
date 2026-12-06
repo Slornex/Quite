@@ -29,7 +29,7 @@ export const Toast: React.FC<{
 }> = ({ toast, onDismiss, delay = 0 }) => (
   <div
     style={delay ? { animationDelay: `${delay}ms` } : undefined}
-    className={`toast-enter fixed bottom-4 left-4 z-50 min-w-[240px] max-w-sm pl-4 pr-3 py-2.5 rounded-xl border border-th-border bg-th-elevated/95 backdrop-blur-md shadow-xl shadow-black/20 text-sm text-th-text relative overflow-hidden before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] ${ACCENTS[toast.type]}`}
+    className={`toast-enter pointer-events-auto min-w-[240px] max-w-sm pl-4 pr-3 py-2.5 rounded-xl border border-th-border bg-th-elevated/95 backdrop-blur-md shadow-xl shadow-black/20 text-sm text-th-text relative overflow-hidden before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[3px] ${ACCENTS[toast.type]}`}
   >
     <div className="flex items-center gap-2.5">
       {ICONS[toast.type]}

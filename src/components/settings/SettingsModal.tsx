@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, ShortcutConfig, SystemRole } from '../../types';
 import { X, Globe, Cpu, Sliders, Keyboard, Info, Minimize2, Palette } from 'lucide-react';
 import { defaultShortcuts } from '../../services/shortcuts';
@@ -28,6 +28,8 @@ interface SettingsModalProps {
   onClose: () => void;
   settings: AppSettings;
   onSave: (newSettings: AppSettings) => void;
+  /** Transient confirmation messages (e.g. "Provider saved."). */
+  onNotify?: (message: string) => void;
   appVersion: string;
   updateState: AppUpdateState;
   onCheckUpdates: () => void;
@@ -40,6 +42,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   settings,
   onSave,
+  onNotify,
   appVersion,
   updateState,
   onCheckUpdates,
@@ -52,6 +55,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   });
+  // Mirror of formData so commitForm can compute the next value synchronously
+  // and persist it immediately — settings save live, closing needs no step.
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
+  const commitForm = useCallback(
+    (updater: AppSettings | ((prev: AppSettings) => AppSettings)) => {
+      const next =
+        typeof updater === 'function' ? updater(formDataRef.current) : updater;
+      formDataRef.current = next;
+      setFormData(next);
+      onSave(next);
+    },
+    [onSave]
+  );
   const [recording, setRecording] = useState<keyof ShortcutConfig | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [openSystemRoleEditor, setOpenSystemRoleEditor] = useState(false);
@@ -141,7 +158,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const cancelSystemRoleEditor = () => {
     setSystemRoleDiscardConfirm(false);
     if (newSystemRoleId) {
-      setFormData((fd) => ({
+      commitForm((fd) => ({
         ...fd,
         systemRoles: fd.systemRoles.filter((r) => r.id !== newSystemRoleId),
         defaultSystemRoleId:
@@ -201,7 +218,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [isOpen]);
 
   const updateCompression = (patch: Partial<CompressionSettings>) =>
-    setFormData((prev) => ({
+    commitForm((prev) => ({
       ...prev,
       compression: {
         ...defaultCompressionSettings,
@@ -217,21 +234,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     applyUiPreferences(formData);
   }, [isOpen, formData.theme, formData.themeMode, formData.fontFamily, formData.highContrastText]);
 
-  // Compare the staged form against the live settings so the footer can show
-  // whether there is anything to save.
-  const normalize = (value: AppSettings) =>
-    JSON.stringify({
-      ...value,
-      shortcuts: { ...defaultShortcuts, ...(value.shortcuts || {}) },
-      compression: { ...defaultCompressionSettings, ...(value.compression || {}) },
-    });
-  const dirty = normalize(formData) !== normalize(settings);
-
-  // Auto-save any staged changes when closing Settings.
+  // Settings commit live via commitForm, so closing just dismisses —
+  // there is nothing staged to save (and no "saved" toast to show).
   const requestClose = useCallback(() => {
-    if (dirty) onSave(formData);
     onClose();
-  }, [dirty, formData, onSave, onClose]);
+  }, [onClose]);
 
   // Esc steps back one level instead of dropping the whole modal.
   // ArrowLeft/ArrowRight cycle the settings tabs for faster navigation.
@@ -341,7 +348,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       baseUrl: normalizeBaseUrl(providerDraft.baseUrl),
       apiKey: providerDraft.apiKey.trim(),
     };
-    setFormData((fd) => {
+    const isNew = !!newEndpointId;
+    const previous = formDataRef.current.endpoints.find((e) => e.id === draft.id);
+    const changed =
+      isNew ||
+      !previous ||
+      JSON.stringify({ ...previous, models: previous.models ?? [] }) !==
+        JSON.stringify({ ...draft, models: draft.models ?? [] });
+    commitForm((fd) => {
       const exists = fd.endpoints.some((e) => e.id === draft.id);
       return {
         ...fd,
@@ -351,17 +365,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         activeEndpointId: fd.activeEndpointId || draft.id,
       };
     });
+    if (changed) {
+      onNotify?.(isNew ? 'Provider added.' : 'Provider saved.');
+    }
     setNewEndpointId(null);
     setProviderDraft(null);
   };
 
   const handleRemoveEndpoint = (id: string) => {
-    const remaining = formData.endpoints.filter((e) => e.id !== id);
-    setFormData({
-      ...formData,
-      endpoints: remaining,
-      activeEndpointId:
-        formData.activeEndpointId === id ? remaining[0]?.id : formData.activeEndpointId,
+    commitForm((fd) => {
+      const remaining = fd.endpoints.filter((e) => e.id !== id);
+      return {
+        ...fd,
+        endpoints: remaining,
+        activeEndpointId:
+          fd.activeEndpointId === id ? remaining[0]?.id : fd.activeEndpointId,
+      };
     });
   };
 
@@ -379,7 +398,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       prompt: 'You are a helpful assistant.',
       isDefault: false,
     };
-    setFormData((fd) => ({
+    commitForm((fd) => ({
       ...fd,
       systemRoles: [...fd.systemRoles, newRole],
       defaultSystemRoleId: fd.defaultSystemRoleId || newId,
@@ -399,7 +418,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleSetDefaultRole = (id: string) => {
-    setFormData((fd) => ({
+    commitForm((fd) => ({
       ...fd,
       defaultSystemRoleId: id,
       systemRoles: fd.systemRoles.map((r) => ({
@@ -412,15 +431,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleDeleteSystemRole = () => {
     if (!activeSystemRoleId) return;
     if (formData.systemRoles.length <= 1) return;
-    const remaining = formData.systemRoles.filter((r) => r.id !== activeSystemRoleId);
-    setFormData((fd) => ({
-      ...fd,
-      systemRoles: remaining,
-      defaultSystemRoleId:
-        fd.defaultSystemRoleId === activeSystemRoleId
-          ? remaining[0]?.id
-          : fd.defaultSystemRoleId,
-    }));
+    commitForm((fd) => {
+      const remaining = fd.systemRoles.filter((r) => r.id !== activeSystemRoleId);
+      return {
+        ...fd,
+        systemRoles: remaining,
+        defaultSystemRoleId:
+          fd.defaultSystemRoleId === activeSystemRoleId
+            ? remaining[0]?.id
+            : fd.defaultSystemRoleId,
+      };
+    });
     setActiveSystemRoleId(null);
     setEditSystemRoleName('');
     setEditSystemRolePrompt('');
@@ -428,14 +449,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSaveSystemRole = () => {
     if (!activeSystemRoleId || !editSystemRoleName.trim()) return;
-    setFormData((fd) => ({
+    const trimmedName = editSystemRoleName.trim();
+    const trimmedPrompt = editSystemRolePrompt.trim();
+    const role = formDataRef.current.systemRoles.find(
+      (r) => r.id === activeSystemRoleId
+    );
+    const isNew = !!newSystemRoleId;
+    const changed =
+      isNew ||
+      !role ||
+      role.name !== trimmedName ||
+      role.prompt !== trimmedPrompt;
+    commitForm((fd) => ({
       ...fd,
       systemRoles: fd.systemRoles.map((r) =>
         r.id === activeSystemRoleId
-          ? { ...r, name: editSystemRoleName.trim(), prompt: editSystemRolePrompt.trim() }
+          ? { ...r, name: trimmedName, prompt: trimmedPrompt }
           : r
       ),
     }));
+    if (changed) {
+      onNotify?.(isNew ? 'System role added.' : 'System role saved.');
+    }
   };
 
   const closeSystemRoleEditor = () => {
@@ -534,7 +569,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {currentTab === 'endpoints' && (
               <ProvidersTab
                 endpoints={formData.endpoints}
-                activeEndpointId={formData.activeEndpointId}
                 onAddEndpoint={handleAddEndpoint}
                 onOpenEndpoint={handleOpenEndpoint}
               />
@@ -573,7 +607,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 fontFamily={formData.fontFamily}
                 highContrastText={formData.highContrastText}
                 onThemeSelect={(themeId) =>
-                  setFormData((prev) => ({
+                  commitForm((prev) => ({
                     ...prev,
                     theme: themeId,
                     // Picking a theme pins its scheme unless Auto is on.
@@ -584,13 +618,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }))
                 }
                 onThemeModeSelect={(mode) =>
-                  setFormData((prev) => ({ ...prev, themeMode: mode }))
+                  commitForm((prev) => ({ ...prev, themeMode: mode }))
                 }
                 onFontSelect={(fontId) =>
-                  setFormData((prev) => ({ ...prev, fontFamily: fontId }))
+                  commitForm((prev) => ({ ...prev, fontFamily: fontId }))
                 }
                 onHighContrastToggle={(enabled) =>
-                  setFormData((prev) => ({ ...prev, highContrastText: enabled }))
+                  commitForm((prev) => ({ ...prev, highContrastText: enabled }))
                 }
               />
             )}
@@ -618,7 +652,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }
             onCancel={() => setRecording(null)}
             onConfirm={(combo) => {
-              setFormData({
+              commitForm({
                 ...formData,
                 shortcuts: {
                   ...defaultShortcuts,
@@ -640,7 +674,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             tone="primary"
             onCancel={() => setConfirmReset(false)}
             onConfirm={() => {
-              setFormData({ ...formData, shortcuts: { ...defaultShortcuts } });
+              commitForm({ ...formData, shortcuts: { ...defaultShortcuts } });
               setConfirmReset(false);
             }}
           />
