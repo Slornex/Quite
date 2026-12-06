@@ -427,11 +427,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 const isEditing = editingId === m.id;
                 const isCopied = copiedId === m.id;
                 // The empty assistant node is the streaming slot: it stays
-                // unrendered until the first delta arrives (the header shows
-                // a small generating indicator instead of a full message row).
+                // unrendered until the first delta arrives (a slim thinking
+                // row shows at the end of the list instead).
                 const isPendingReply =
                   !isUser && !isCompressed && isLoading && !m.content && m.id === lastMessage?.id;
                 if (isPendingReply) return null;
+                const isStreaming =
+                  !isUser && !isCompressed && isLoading && m.id === lastMessage?.id;
 
                 return (
                   <React.Fragment key={m.id}>
@@ -518,7 +520,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                           {isUser ? (
                             m.content
                           ) : (
-                            <MarkdownContent content={m.content} className="break-words" />
+                            <MarkdownContent
+                              content={m.content}
+                              className="break-words"
+                              streaming={isStreaming}
+                            />
                           )}
                         </div>
                       )}
@@ -602,6 +608,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 );
               })
             )}
+
+            {/* Slim in-chat thinking row while the model hasn't emitted
+                its first token yet (the pending node itself stays hidden). */}
+            {isLoading &&
+              lastMessage &&
+              lastMessage.role === 'assistant' &&
+              !isCompressionCheckpoint(lastMessage) &&
+              !lastMessage.content && (
+                <div className="message-enter flex items-center gap-3 pl-1">
+                  <LoadingIndicator />
+                </div>
+              )}
 
             {isCompressing && (
               <div className="message-enter flex flex-col items-center gap-3 my-3">
