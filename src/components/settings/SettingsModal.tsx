@@ -52,10 +52,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   });
-  const [activeEndpointEditId, setActiveEndpointEditId] = useState<string | null>(null);
   const [recording, setRecording] = useState<keyof ShortcutConfig | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
-  const [openProviderEditor, setOpenProviderEditor] = useState(false);
   const [openSystemRoleEditor, setOpenSystemRoleEditor] = useState(false);
   const [newEndpointId, setNewEndpointId] = useState<string | null>(null);
   const [newSystemRoleId, setNewSystemRoleId] = useState<string | null>(null);
@@ -115,8 +113,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setProviderDiscardConfirm(false);
     setProviderDraft(null);
     setNewEndpointId(null);
-    setActiveEndpointEditId(null);
-    setOpenProviderEditor(false);
   };
 
   const isProviderDirty = (() => {
@@ -191,9 +187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
       compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     });
-    setActiveEndpointEditId(null);
     setCurrentTab('endpoints');
-    setOpenProviderEditor(false);
     setOpenSystemRoleEditor(false);
     setNewEndpointId(null);
     setNewSystemRoleId(null);
@@ -265,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           setProviderDiscardConfirm(false);
           return;
         }
-        if (openProviderEditor) {
+        if (providerDraft) {
           requestCloseProviderEditor();
           return;
         }
@@ -283,7 +277,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       // Don't hijack arrows while typing in a field or recording a shortcut.
-      if (recording || openProviderEditor || openSystemRoleEditor) return;
+      if (recording || providerDraft || openSystemRoleEditor) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -308,8 +302,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     recording,
     confirmReset,
     providerDiscardConfirm,
+    providerDraft,
     systemRoleDiscardConfirm,
-    openProviderEditor,
     openSystemRoleEditor,
     requestClose,
     requestCloseProviderEditor,
@@ -320,25 +314,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleAddEndpoint = () => {
     const newId = 'ep-' + Date.now();
+    // Start blank — the template picker inside the editor is the entry point,
+    // so nothing is pre-filled with the wrong provider's defaults.
     const newEp: EndpointConfig = {
       id: newId,
-      name: 'Custom Provider',
-      baseUrl: 'https://api.openai.com/v1',
+      name: '',
+      baseUrl: '',
       apiKey: '',
-      models: [{ id: 'gpt-4o' }, { id: 'gpt-4o-mini' }],
+      models: [],
     };
     // Held as a draft until the user saves; nothing touches formData yet.
     setProviderDraft(newEp);
-    setActiveEndpointEditId(newId);
     setNewEndpointId(newId);
-    setOpenProviderEditor(true);
   };
 
   const handleOpenEndpoint = (ep: EndpointConfig) => {
     setProviderDraft({ ...ep, models: ep.models.map((m) => ({ ...m })) });
-    setActiveEndpointEditId(ep.id);
     setNewEndpointId(null);
-    setOpenProviderEditor(true);
   };
 
   const handleSaveProvider = () => {
@@ -359,10 +351,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         activeEndpointId: fd.activeEndpointId || draft.id,
       };
     });
-    setActiveEndpointEditId(null);
     setNewEndpointId(null);
     setProviderDraft(null);
-    setOpenProviderEditor(false);
   };
 
   const handleRemoveEndpoint = (id: string) => {
@@ -373,9 +363,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       activeEndpointId:
         formData.activeEndpointId === id ? remaining[0]?.id : formData.activeEndpointId,
     });
-    if (activeEndpointEditId === id) {
-      setActiveEndpointEditId(null);
-    }
   };
 
   const handleDeleteProvider = () => {
@@ -476,7 +463,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClick={requestClose}
     >
       <div
-        className="bg-th-panel border border-th-border w-[750px] max-w-[90vw] h-[580px] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="bg-th-panel border border-th-border w-[min(920px,92vw)] h-[min(700px,90vh)] min-h-[480px] min-w-[min(560px,92vw)] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -497,7 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Content body with Tabs */}
         <div className="flex flex-1 overflow-hidden">
           {/* Left Navigation */}
-          <div className="w-48 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1">
+          <div className="w-52 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1">
             <p className="px-3 pt-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-th-faint">
               AI
             </p>
@@ -530,12 +517,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
           </div>
 
-          {/* Right Tab Content */}
+          {/* Right Tab Content — the provider editor replaces the list
+              inline (master-detail) instead of stacking a second modal. */}
+          {currentTab === 'endpoints' && providerDraft ? (
+            <ProviderEditor
+              draft={providerDraft}
+              isNew={!!newEndpointId}
+              onDraftChange={setProviderDraft}
+              onBack={requestCloseProviderEditor}
+              onSave={handleSaveProvider}
+              onDelete={handleDeleteProvider}
+              canSave={canSaveProvider}
+            />
+          ) : (
           <div className="flex-1 p-6 overflow-y-auto">
             {currentTab === 'endpoints' && (
               <ProvidersTab
                 endpoints={formData.endpoints}
-                activeEndpointEditId={activeEndpointEditId}
+                activeEndpointId={formData.activeEndpointId}
                 onAddEndpoint={handleAddEndpoint}
                 onOpenEndpoint={handleOpenEndpoint}
               />
@@ -608,6 +607,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             )}
           </div>
+          )}
         </div>
 
         {recording && (
@@ -643,19 +643,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setFormData({ ...formData, shortcuts: { ...defaultShortcuts } });
               setConfirmReset(false);
             }}
-          />
-        )}
-
-        {/* Provider Editor Popup */}
-        {openProviderEditor && providerDraft && (
-          <ProviderEditor
-            draft={providerDraft}
-            isNew={!!newEndpointId}
-            onDraftChange={setProviderDraft}
-            onClose={requestCloseProviderEditor}
-            onSave={handleSaveProvider}
-            onDelete={handleDeleteProvider}
-            canSave={canSaveProvider}
           />
         )}
 
