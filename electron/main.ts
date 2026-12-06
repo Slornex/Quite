@@ -31,12 +31,50 @@ function getWindowIcon(): string | undefined {
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 
+/* ------------------------------------------------------------------------ */
+/* Window bounds persistence — the app remembers its size, position and      */
+/* maximized state across restarts.                                          */
+/* ------------------------------------------------------------------------ */
+
+interface WindowState {
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  maximized?: boolean;
+}
+
+const MIN_W = 800;
+const MIN_H = 600;
+const DEFAULT_W = 1200;
+const DEFAULT_H = 800;
+
+function windowStatePath(): string {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowState(): WindowState | null {
+  try {
+    const raw = fs.readFileSync(windowStatePath(), 'utf8');
+    const s = JSON.parse(raw) as WindowState;
+    if (typeof s.width !== 'number' || typeof s.height !== 'number') return null;
+    if (s.width < MIN_W || s.height < MIN_H) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
 function createWindow() {
+  const saved = loadWindowState();
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+    width: saved?.width ?? DEFAULT_W,
+    height: saved?.height ?? DEFAULT_H,
+    ...(saved?.x !== undefined && saved?.y !== undefined
+      ? { x: saved.x, y: saved.y }
+      : {}),
+    minWidth: MIN_W,
+    minHeight: MIN_H,
     icon: getWindowIcon(),
     backgroundColor: '#1c1c1e',
     titleBarStyle: 'hidden',
@@ -89,6 +127,58 @@ function createWindow() {
     mainWindow.loadURL(DEV_URL);
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+
+  // Persist bounds (debounced) so the next launch restores them.
+  let saveTimer: NodeJS.Timeout | null = null;
+  const saveWindowState = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      const win = mainWindow;
+      if (!win || win.isDestroyed() || win.isMinimized()) return;
+      try {
+        const maximized = win.isMaximized();
+        // When maximized, getNormalBounds() returns the floating size so we
+        // don't store screen-sized dimensions as the windowed size.
+        const b = maximized ? win.getNormalBounds() : win.getBounds();
+        const state: WindowState = {
+          x: b.x,
+          y: b.y,
+          width: b.width,
+          height: b.height,
+          maximized,
+        };
+        fs.writeFileSync(windowStatePath(), JSON.stringify(state));
+      } catch {
+        // Ignore persistence failures (read-only profile, etc.)
+      }
+    }, 400);
+  };
+  mainWindow.on('resize', saveWindowState);
+  mainWindow.on('move', saveWindowState);
+  mainWindow.on('close', () => {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    const win = mainWindow;
+    if (win && !win.isDestroyed() && !win.isMinimized()) {
+      try {
+        const maximized = win.isMaximized();
+        const b = maximized ? win.getNormalBounds() : win.getBounds();
+        fs.writeFileSync(
+          windowStatePath(),
+          JSON.stringify({ x: b.x, y: b.y, width: b.width, height: b.height, maximized } satisfies WindowState)
+        );
+      } catch {
+        // ignore
+      }
+    }
+  });
+
+  if (saved?.maximized) {
+    mainWindow.once('ready-to-show', () => mainWindow?.maximize());
   }
 
   mainWindow.on('closed', () => {

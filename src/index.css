@@ -342,6 +342,11 @@
   -webkit-app-region: no-drag;
 }
 
+html {
+  height: 100%;
+  background-color: var(--th-main);
+}
+
 /* App chrome is not selectable; only conversation text can be dragged over. */
 body {
   -webkit-user-select: none;
