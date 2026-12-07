@@ -1,16 +1,28 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Conversation, AppSettings, ChatMessage, EndpointConfig, ModelGroup } from './types';
-import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
+import { Conversation, AppSettings, AppUpdateState, ChatMessage, EndpointConfig, ModelGroup } from './types';
+import { loadDatabase, loadSettings, saveConversations, saveSettings, defaultSettings, defaultCompressionSettings } from './services/storage';
 import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
-import { applyTheme } from './services/themes';
+import { applyTheme, applyUiPreferences } from './services/themes';
 import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
+import { branchToNode, exportFileName, saveTextFile, toMarkdown } from './services/export';
+import {
+  compareVersions,
+  fetchLatestRelease,
+  findWindowsAsset,
+  GITHUB_RELEASES_PAGE,
+} from './services/releases';
 import { Sidebar } from './components/Sidebar';
-import { ChatArea } from './components/ChatArea';
-import { SettingsModal } from './components/SettingsModal';
-import { UpdateModal, AppUpdateState } from './components/UpdateModal';
-import { MarkdownContent } from './components/MarkdownContent';
-import { CheckCircle, X, Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
+import { ChatArea } from './components/chat/ChatArea';
+import { SettingsModal } from './components/settings/SettingsModal';
+import { UpdateModal } from './components/update/UpdateModal';
+import { MarkdownContent } from './components/markdown/MarkdownContent';
+import { Modal } from './components/common/Modal';
+import { Toast } from './components/common/Toast';
+import { TextCaret } from './components/common/TextCaret';
+import { ThemedTooltip } from './components/common/ThemedTooltip';
+import { useToasts } from './hooks/useToasts';
+import { Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
 
 /**
  * Coalesce streamed deltas into a single React update per animation frame.
@@ -47,6 +59,8 @@ function createTextFlusher(apply: (text: string) => void) {
   };
 }
 
+const COMPACT_BREAKPOINT = 900;
+
 export default function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -55,6 +69,12 @@ export default function App() {
   // not the snapshot from when the request started.
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  // Same for conversations: streaming callbacks and post-send logic (auto
+  // compress) must see the newest tree, not the render-time snapshot.
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const { toasts, addToast, dismissToast } = useToasts();
   const defaultSystemPrompt =
     settings.systemRoles?.find((r) => r.id === settings.defaultSystemRoleId)?.prompt ||
     settings.systemRoles?.[0]?.prompt ||
@@ -63,8 +83,26 @@ export default function App() {
 
   // Apply active theme to <html> and native window titlebar
   useEffect(() => {
-    applyTheme(settings.theme);
-  }, [settings.theme]);
+    applyTheme(settings.theme, settings.themeMode);
+    applyUiPreferences(settings);
+  }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText, settings.smoothCursor]);
+
+  // Track compact (narrow window) mode: below the breakpoint the sidebar
+  // becomes an overlay drawer so the chat keeps the full width.
+  useEffect(() => {
+    const onResize = () => setIsCompact(window.innerWidth < COMPACT_BREAKPOINT);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // 'auto' mode follows live OS light/dark switches too.
+  useEffect(() => {
+    if (settings.themeMode !== 'auto') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => applyTheme(settings.theme, 'auto');
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [settings.themeMode, settings.theme]);
 
   // Open all external http/https links in the user's default browser
   useEffect(() => {
@@ -73,27 +111,35 @@ export default function App() {
       if (!anchor) return;
       const href = anchor.getAttribute('href');
       if (!href) return;
-      if (/^https?:\/\//i.test(href) && (window as any).electronAPI?.openExternal) {
+      if (/^https?:\/\//i.test(href) && window.electronAPI?.openExternal) {
         e.preventDefault();
-        (window as any).electronAPI.openExternal(href);
+        void window.electronAPI.openExternal(href);
       }
     };
     document.addEventListener('click', handleLinkClick);
     return () => document.removeEventListener('click', handleLinkClick);
   }, []);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [searchFocusNonce, setSearchFocusNonce] = useState<number>(0);
+  // Latest compress action, refreshed every render so the keydown handler
+  // (registered once per settings change) never calls a stale closure.
+  const compressActionRef = useRef<() => void>(() => {});
+  const [isCompact, setIsCompact] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < COMPACT_BREAKPOINT
+  );
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' ? window.innerWidth >= COMPACT_BREAKPOINT : true
+  );
   const [input, setInput] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<Array<{ id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }>>([]);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
   const [preferredSystemRoleId, setPreferredSystemRoleId] = useState<string | null | undefined>(undefined);
   const [modelMenuOpen, setModelMenuOpen] = useState<boolean>(false);
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
   const [updatedModal, setUpdatedModal] = useState<{ version: string; notes: string } | null>(null);
-  const [appVersion, setAppVersion] = useState<string>('1.1.0');
+  const [appVersion, setAppVersion] = useState<string>('1.2.0');
   const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
   const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
 
@@ -103,7 +149,7 @@ export default function App() {
     const updater = window.electronAPI?.updater;
 
     const initVersion = async () => {
-      const currentVersion = updater ? await updater.getVersion().catch(() => '1.1.0') : '1.1.0';
+      const currentVersion = updater ? await updater.getVersion().catch(() => '1.2.0') : '1.2.0';
       if (!active) return;
       setAppVersion(currentVersion);
 
@@ -117,19 +163,14 @@ export default function App() {
             version: currentVersion,
             notes: 'Quite has been updated with new features, improvements, and bug fixes.',
           });
-          fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
-            headers: { Accept: 'application/vnd.github+json' },
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((rel) => {
-              const relVer = String(rel?.tag_name || '').replace(/^v/i, '').trim();
-              if (rel?.body && relVer === currentVersion) {
-                setUpdatedModal((prev) =>
-                  prev ? { ...prev, notes: String(rel.body) } : prev
-                );
-              }
-            })
-            .catch(() => {});
+          void fetchLatestRelease().then((rel) => {
+            const relVer = String(rel?.tag_name || '').replace(/^v/i, '').trim();
+            if (rel?.body && relVer === currentVersion) {
+              setUpdatedModal((prev) =>
+                prev ? { ...prev, notes: String(rel.body) } : prev
+              );
+            }
+          });
         }
       } catch {
         // ignore storage errors
@@ -199,29 +240,14 @@ export default function App() {
 
     // Browser preview fallback
     try {
-      const res = await fetch('https://api.github.com/repos/slornex/Quite/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (!res.ok) throw new Error('Failed to check updates');
-      const release = await res.json();
+      const release = await fetchLatestRelease();
+      if (!release) throw new Error('Failed to check updates');
       const latestTag = String(release?.tag_name || '').replace(/^v/i, '').trim();
-      const pa = latestTag.split('.').map((n: string) => parseInt(n, 10) || 0);
-      const pb = appVersion.split('.').map((n: string) => parseInt(n, 10) || 0);
-      let cmp = 0;
-      for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-        const diff = (pa[i] || 0) - (pb[i] || 0);
-        if (diff !== 0) {
-          cmp = diff;
-          break;
-        }
-      }
-      if (!latestTag || cmp <= 0) {
+      if (!latestTag || compareVersions(latestTag, appVersion) <= 0) {
         setUpdateState({ status: 'latest', version: appVersion });
         return;
       }
-      const exeAsset = Array.isArray(release.assets)
-        ? release.assets.find((a: any) => String(a?.name || '').toLowerCase().endsWith('.exe'))
-        : null;
+      const exeAsset = findWindowsAsset(release);
       setUpdateState({
         status: 'available',
         version: latestTag,
@@ -229,7 +255,7 @@ export default function App() {
         downloadUrl:
           exeAsset?.browser_download_url ||
           release?.html_url ||
-          'https://github.com/slornex/Quite/releases/latest',
+          GITHUB_RELEASES_PAGE,
       });
       setUpdateModalOpen(true);
     } catch (err: any) {
@@ -266,7 +292,10 @@ export default function App() {
     async function init() {
       const db = await loadDatabase();
       setConversations(db.conversations || []);
-      setSettings(db.settings || defaultSettings);
+      // Settings live in settings.json; the db-embedded copy is only a
+      // migration fallback for installs upgrading from older versions.
+      const loadedSettings = await loadSettings(db.settings);
+      setSettings(loadedSettings);
       if (db.conversations && db.conversations.length > 0) {
         setActiveId(db.conversations[0].id);
       }
@@ -274,13 +303,41 @@ export default function App() {
     init();
   }, []);
 
-  // Save changes to database whenever conversations or settings change
+  // Save changes: conversations -> quite_db.json, settings -> settings.json.
   const persistState = (newConvs: Conversation[], newSettings: AppSettings) => {
-    saveDatabase({
-      conversations: newConvs,
-      settings: newSettings,
-    });
+    void saveConversations(newConvs);
+    void saveSettings(newSettings);
   };
+
+  // Live persistence: streamed deltas arrive many times per second, so we
+  // debounce writes to disk. The latest state always wins — nothing is lost
+  // if the app is closed mid-stream.
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPersistRef = useRef<{ convs: Conversation[]; settings: AppSettings } | null>(null);
+  const schedulePersist = useCallback((convs: Conversation[]) => {
+    pendingPersistRef.current = { convs, settings: settingsRef.current };
+    if (persistTimerRef.current !== null) return;
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) persistState(pending.convs, pending.settings);
+    }, 800);
+  }, []);
+
+  // Flush any pending write on unmount so the last delta isn't lost.
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      const pending = pendingPersistRef.current;
+      pendingPersistRef.current = null;
+      if (pending) persistState(pending.convs, pending.settings);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const activeConversation = conversations.find((c) => c.id === activeId);
 
@@ -298,7 +355,7 @@ export default function App() {
         const leaf = deepestLeaf(c.messages, messageId);
         return { ...c, activeLeafId: leaf?.id ?? messageId };
       });
-      persistState(next, settings);
+      persistState(next, settingsRef.current);
       return next;
     });
   };
@@ -365,6 +422,87 @@ export default function App() {
     !!e.baseUrl &&
     !!e.baseUrl.trim() &&
     (e.models?.length ?? 0) > 0;
+
+  /**
+   * Each conversation remembers which provider it was created on
+   * (`endpointId`). Sends must go to THAT endpoint — falling back to the
+   * last-used provider would pair the conversation's model with the wrong
+   * base URL whenever the user switches providers between chats.
+   */
+  const endpointForConversation = (conv?: Conversation): EndpointConfig => {
+    const id = conv?.endpointId;
+    if (id) {
+      const match = settings.endpoints.find((e) => e.id === id);
+      if (match) return match;
+    }
+    return activeEndpoint;
+  };
+
+  const handleAbortStream = useCallback(() => {
+    streamAbortRef.current?.abort();
+  }, []);
+
+  /**
+   * Writes the finished assistant reply into its placeholder node, persists,
+   * and returns the updated conversation list so callers (auto-compress,
+   * title generation) work on fresh state instead of a render-time snapshot.
+   * Reads conversationsRef so concurrent updates (e.g. a generated title)
+   * are preserved.
+   */
+  const commitAssistantReply = (
+    convId: string,
+    nodeId: string,
+    content: string
+  ): Conversation[] => {
+    const next = conversationsRef.current.map((c) => {
+      if (c.id !== convId) return c;
+      return {
+        ...c,
+        updatedAt: Date.now(),
+        messages: c.messages.map((m) =>
+          m.id === nodeId ? { ...m, content } : m
+        ),
+      };
+    });
+    // Keep the ref ahead of the render so back-to-back commits never
+    // compute from a stale snapshot and clobber newer nodes.
+    conversationsRef.current = next;
+    setConversations(next);
+    void persistState(next, settingsRef.current);
+    return next;
+  };
+
+  /**
+   * Removes an unfinished assistant node after a failed send and reveals the
+   * deepest remaining leaf so previously visible branches stay reachable.
+   * Persists too — without this a crash/quit after a failed send loses the
+   * user message that was already appended.
+   */
+  const dropAssistantNode = (convId: string, nodeId: string): Conversation[] => {
+    const next = conversationsRef.current.map((c) => {
+      if (c.id !== convId) return c;
+      const removed = c.messages.find((m) => m.id === nodeId);
+      const parentId = removed?.parentId ?? null;
+      const messages = c.messages.filter((m) => m.id !== nodeId);
+      // Follow the newest surviving branch down from the removed node's
+      // parent so sibling replies that were visible stay reachable.
+      const leaf = parentId
+        ? deepestLeaf(messages, parentId)
+        : messages.length
+          ? deepestLeaf(messages, messages[messages.length - 1].id)
+          : undefined;
+      return {
+        ...c,
+        updatedAt: Date.now(),
+        messages,
+        activeLeafId: leaf?.id ?? c.activeLeafId,
+      };
+    });
+    conversationsRef.current = next;
+    setConversations(next);
+    void persistState(next, settingsRef.current);
+    return next;
+  };
 
   // All models from fulfilled providers, grouped by provider.
   const modelGroups: ModelGroup[] = settings.endpoints
@@ -510,6 +648,85 @@ export default function App() {
         return;
       }
 
+      if (matchShortcut(e, sc.compress)) {
+        e.preventDefault();
+        compressActionRef.current();
+        return;
+      }
+
+      if (matchShortcut(e, sc.searchChats)) {
+        if (isSettingsOpen) return;
+        e.preventDefault();
+        const searchEl = document.querySelector(
+          '[data-sidebar-search]'
+        ) as HTMLElement | null;
+        // Toggle: focused search means "close it" — blur and hide the sidebar.
+        if (searchEl && document.activeElement === searchEl) {
+          searchEl.blur();
+          setIsSidebarOpen(false);
+        } else {
+          setIsSidebarOpen(true);
+          setSearchFocusNonce((n) => n + 1);
+        }
+        return;
+      }
+
+      if (matchShortcut(e, sc.copyLastReply)) {
+        if (typingElsewhere || isSettingsOpen || diagramOpen) return;
+        const lastAssistant = [...activePath]
+          .reverse()
+          .find((m) => m.role === 'assistant' && m.content.trim());
+        e.preventDefault();
+        if (!lastAssistant) {
+          addToast('info', 'No reply to copy yet.');
+          return;
+        }
+        void navigator.clipboard
+          .writeText(lastAssistant.content)
+          .then(() => addToast('success', 'Reply copied.'))
+          .catch(() => addToast('error', 'Copy failed.'));
+        return;
+      }
+
+      if (matchShortcut(e, sc.exportChat)) {
+        if (isSettingsOpen || diagramOpen) return;
+        e.preventDefault();
+        void (async () => {
+          const conv = activeConversation;
+          const leafId = conv?.activeLeafId ?? activePath[activePath.length - 1]?.id;
+          if (!conv || !leafId) {
+            addToast('info', 'Nothing to export yet.');
+            return;
+          }
+          const content = toMarkdown(conv.title, [
+            branchToNode(conv.messages, leafId),
+          ]);
+          const res = await saveTextFile({
+            defaultName: exportFileName(conv.title, 'md'),
+            content,
+            mime: 'text/markdown',
+            filters: [{ name: 'Markdown', extensions: ['md'] }],
+          });
+          if (res.saved) addToast('success', 'Chat exported.');
+          else if (res.error) addToast('error', `Export failed: ${res.error}`);
+        })();
+        return;
+      }
+
+      if (matchShortcut(e, sc.nextChat) || matchShortcut(e, sc.prevChat)) {
+        if (isSettingsOpen || diagramOpen || conversations.length < 2) return;
+        e.preventDefault();
+        const dir = matchShortcut(e, sc.nextChat) ? 1 : -1;
+        const idx = conversations.findIndex((c) => c.id === activeId);
+        const next =
+          conversations[(idx + dir + conversations.length) % conversations.length];
+        if (next && next.id !== activeId) {
+          setActiveId(next.id);
+          if (isCompact) setIsSidebarOpen(false);
+        }
+        return;
+      }
+
       if (matchShortcut(e, sc.newChat)) {
         e.preventDefault();
         handleNewChat();
@@ -519,7 +736,97 @@ export default function App() {
 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settings.shortcuts, isSettingsOpen, handleNewChat]);
+  }, [
+    settings.shortcuts,
+    isSettingsOpen,
+    diagramOpen,
+    isCompact,
+    handleNewChat,
+    activePath,
+    activeConversation,
+    conversations,
+    activeId,
+    addToast,
+  ]);
+
+  // Vim-style scrolling: arrows and W/S glide continuously while held,
+  // PageUp/PageDown/Home/End/Space jump per press. Suppressed while typing
+  // or when a modal (settings or map) covers the chat.
+  useEffect(() => {
+    const held = new Set<'up' | 'down'>();
+    let raf = 0;
+    let last = performance.now();
+    const el = () =>
+      document.querySelector<HTMLElement>('[data-chat-scroll]');
+    const loop = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const node = el();
+      if (node && held.size) {
+        const dir = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0);
+        node.scrollTop += dir * 1100 * dt;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (isSettingsOpen || diagramOpen) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('input, textarea, select, [contenteditable="true"]')
+      )
+        return;
+      const node = el();
+      if (!node) return;
+
+      const k = e.key;
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') {
+        held.add('up');
+        e.preventDefault();
+      } else if (k === 'ArrowDown' || k === 's' || k === 'S') {
+        held.add('down');
+        e.preventDefault();
+      } else if (k === 'PageUp') {
+        node.scrollTop -= node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (k === 'PageDown') {
+        node.scrollTop += node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (
+        k === ' ' &&
+        (!target ||
+          target === document.body ||
+          target === node ||
+          target.closest('button, a, [role="button"]') === null)
+      ) {
+        node.scrollTop += node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (k === 'Home') {
+        node.scrollTop = 0;
+        e.preventDefault();
+      } else if (k === 'End') {
+        node.scrollTop = node.scrollHeight;
+        e.preventDefault();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') held.delete('up');
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') held.delete('down');
+    };
+    const clear = () => held.clear();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clear);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clear);
+    };
+  }, [isSettingsOpen, diagramOpen]);
 
   const handleDeleteConversation = (id: string) => {
     const updated = conversations.filter((c) => c.id !== id);
@@ -543,20 +850,7 @@ export default function App() {
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
     persistState(conversations, newSettings);
-    addToast('success', 'Settings saved.');
   };
-
-  const addToast = useCallback((type: 'success' | 'info' | 'warn' | 'error', text: string) => {
-    const id = Date.now().toString();
-    setToasts((prev) => [...prev, { id, type, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
-  }, []);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
 
   // Ask the active model for a short, human title on the first message.
   const generateTitleForConversation = async (
@@ -591,7 +885,8 @@ export default function App() {
   const handleSendMessage = async () => {
     if (!input.trim() || isLoading) return;
 
-    if (!isEndpointReady(activeEndpoint)) {
+    const endpoint = endpointForConversation(activeConversation);
+    if (!endpoint || !isEndpointReady(endpoint)) {
       setErrorMessage('Please add or configure a provider in Settings.');
       setIsSettingsOpen(true);
       return;
@@ -600,7 +895,7 @@ export default function App() {
     setErrorMessage(null);
 
     let targetConv = activeConversation;
-    let currentConvs = [...conversations];
+    let currentConvs = conversationsRef.current;
 
     // If no conversation is active, create one
     if (!targetConv) {
@@ -615,12 +910,12 @@ export default function App() {
         title: input.trim().slice(0, 30) || 'New chat',
         createdAt: Date.now(),
         updatedAt: Date.now(),
-        endpointId: settings.activeEndpointId,
-        model: preferredModel || activeEndpoint?.models[0]?.id,
+        endpointId: endpoint.id,
+        model: preferredModel || endpoint.models[0]?.id,
         systemPrompt: initialSystemPrompt,
         messages: [],
       };
-      currentConvs = [newConv, ...conversations];
+      currentConvs = [newConv, ...currentConvs];
       targetConv = newConv;
       setActiveId(newConv.id);
     }
@@ -671,12 +966,18 @@ export default function App() {
     );
 
     setConversations(updatedConvs);
+    conversationsRef.current = updatedConvs;
+    // Persist right away — the user message must survive a crash mid-stream.
+    persistState(updatedConvs, settingsRef.current);
     setInput('');
     setIsLoading(true);
 
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+
     const flusher = createTextFlusher((text) => {
-      setConversations((prev) =>
-        prev.map((c) => {
+      setConversations((prev) => {
+        const next = prev.map((c) => {
           if (c.id !== targetConv!.id) return c;
           return {
             ...c,
@@ -684,18 +985,22 @@ export default function App() {
               m.id === assistantPlaceholderId ? { ...m, content: text } : m
             ),
           };
-        })
-      );
+        });
+        // Live-save streamed content (debounced) and keep the ref current.
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
     });
 
+    let accumulatedContent = '';
     try {
-      let accumulatedContent = '';
-
-      await sendChatMessage({
-        endpoint: activeEndpoint,
-        model: targetConv.model || activeEndpoint?.models[0]?.id,
+      const reply = await sendChatMessage({
+        endpoint,
+        model: targetConv.model || endpoint.models[0]?.id,
         systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
         messages: buildContextForAI(updatedMessages),
+        signal: abortController.signal,
         onDelta: (delta) => {
           accumulatedContent += delta;
           flusher.push(accumulatedContent);
@@ -704,56 +1009,50 @@ export default function App() {
 
       flusher.flush();
 
-      // Save to persistence once completed
-      let shouldAutoCompress = false;
-      setConversations((latestConvs) => {
-        persistState(latestConvs, settingsRef.current);
-        const compCfg = settingsRef.current.compression;
-        if (compCfg?.autoCompress) {
-          const updatedConv = latestConvs.find((c) => c.id === targetConv!.id);
-          if (updatedConv) {
-            const latestPath = getActivePath(updatedConv.messages, updatedConv.activeLeafId);
-            const activeTokens = estimateTokens(buildContextForAI(latestPath));
-            const threshold = Math.max(2000, Number(compCfg.autoCompressThreshold) || 16000);
-            if (activeTokens >= threshold) {
-              shouldAutoCompress = true;
-            }
+      const next = commitAssistantReply(
+        targetConv.id,
+        assistantPlaceholderId,
+        reply || accumulatedContent
+      );
+
+      const compCfg = settingsRef.current.compression;
+      if (compCfg?.autoCompress) {
+        const updatedConv = next.find((c) => c.id === targetConv!.id);
+        if (updatedConv) {
+          const latestPath = getActivePath(updatedConv.messages, updatedConv.activeLeafId);
+          const activeTokens = estimateTokens(buildContextForAI(latestPath));
+          const threshold = Math.max(2000, Number(compCfg.autoCompressThreshold) || 16000);
+          if (activeTokens >= threshold) {
+            void handleCompressConversation(targetConv.id, next);
           }
         }
-        return latestConvs;
-      });
+      }
 
       if (isFirstMessage) {
         void generateTitleForConversation(
           targetConv.id,
           userMessage.content,
-          activeEndpoint,
-          targetConv.model || activeEndpoint.models[0]?.id || '',
+          endpoint,
+          targetConv.model || endpoint.models[0]?.id || '',
           updatedTitle
         );
       }
-
-      if (shouldAutoCompress) {
-        void handleCompressConversation(targetConv.id);
-      }
     } catch (err: any) {
       flusher.cancel();
-      console.error('Chat error:', err);
-      setErrorMessage(err.message || 'Failed to send message. Please check provider and API key.');
-      addToast('error', err.message || 'Failed to send message.');
-      
-      // Drop the empty assistant node; keep the user message as the visible tip.
-      setConversations((prev) =>
-        prev.map((c) => {
-          if (c.id !== targetConv!.id) return c;
-          return {
-            ...c,
-            messages: c.messages.filter((m) => m.id !== assistantPlaceholderId),
-            activeLeafId: userMessage.id,
-          };
-        })
-      );
+      if (err?.name === 'AbortError') {
+        // User pressed stop: keep whatever streamed in as the reply.
+        commitAssistantReply(
+          targetConv.id,
+          assistantPlaceholderId,
+          accumulatedContent
+        );
+      } else {
+        console.error('Chat error:', err);
+        setErrorMessage(err.message || 'Failed to send message. Please check provider and API key.');
+        dropAssistantNode(targetConv.id, assistantPlaceholderId);
+      }
     } finally {
+      streamAbortRef.current = null;
       setIsLoading(false);
     }
   };
@@ -762,7 +1061,8 @@ export default function App() {
     if (isLoading) return;
     const conv = activeConversation;
     if (!conv) return;
-    if (!isEndpointReady(activeEndpoint)) {
+    const endpoint = endpointForConversation(conv);
+    if (!endpoint || !isEndpointReady(endpoint)) {
       setErrorMessage('Please add or configure a provider in Settings.');
       setIsSettingsOpen(true);
       return;
@@ -779,78 +1079,79 @@ export default function App() {
     setErrorMessage(null);
 
     // Add a sibling reply instead of overwriting the old one, so the previous
-    // answer stays available as a branch in the tree.
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id !== conv.id
-          ? c
-          : {
-              ...c,
-              updatedAt: Date.now(),
-              messages: [
-                ...c.messages,
-                {
-                  id: replyId,
-                  role: 'assistant' as const,
-                  content: '',
-                  timestamp: Date.now(),
-                  parentId,
-                },
-              ],
-              activeLeafId: replyId,
-            }
-      )
+    // answer stays available as a branch in the tree. Sync the ref eagerly —
+    // a fast stream must never commit against a snapshot missing this node.
+    const convsWithReply = conversationsRef.current.map((c) =>
+      c.id !== conv.id
+        ? c
+        : {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [
+              ...c.messages,
+              {
+                id: replyId,
+                role: 'assistant' as const,
+                content: '',
+                timestamp: Date.now(),
+                parentId,
+              },
+            ],
+            activeLeafId: replyId,
+          }
     );
+    conversationsRef.current = convsWithReply;
+    setConversations(convsWithReply);
+    persistState(convsWithReply, settingsRef.current);
 
-    try {
-      let acc = '';
-      const flusher = createTextFlusher((text) => {
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id !== conv.id
-              ? c
-              : {
-                  ...c,
-                  updatedAt: Date.now(),
-                  messages: c.messages.map((m) =>
-                    m.id === replyId ? { ...m, content: text } : m
-                  ),
-                }
-          )
-        );
-      });
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+    let accumulatedContent = '';
 
-      await sendChatMessage({
-        endpoint: activeEndpoint,
-        model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
-        messages: buildContextForAI(contextMessages),
-        onDelta: (delta) => {
-          acc += delta;
-          flusher.push(acc);
-        },
-      });
-
-      flusher.flush();
-
+    const flusher = createTextFlusher((text) => {
       setConversations((prev) => {
-        persistState(prev, settingsRef.current);
-        return prev;
-      });
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to regenerate response.');
-      setConversations((prev) =>
-        prev.map((c) =>
+        const next = prev.map((c) =>
           c.id !== conv.id
             ? c
             : {
                 ...c,
-                messages: c.messages.filter((m) => m.id !== replyId),
-                activeLeafId: target.id,
+                updatedAt: Date.now(),
+                messages: c.messages.map((m) =>
+                  m.id === replyId ? { ...m, content: text } : m
+                ),
               }
-        )
-      );
+        );
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
+    });
+
+    try {
+      const reply = await sendChatMessage({
+        endpoint,
+        model: conv.model || endpoint.models[0]?.id,
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        messages: buildContextForAI(contextMessages),
+        signal: abortController.signal,
+        onDelta: (delta) => {
+          accumulatedContent += delta;
+          flusher.push(accumulatedContent);
+        },
+      });
+
+      flusher.flush();
+      commitAssistantReply(conv.id, replyId, reply || accumulatedContent);
+    } catch (err: any) {
+      flusher.cancel();
+      if (err?.name === 'AbortError') {
+        commitAssistantReply(conv.id, replyId, accumulatedContent);
+      } else {
+        setErrorMessage(err.message || 'Failed to regenerate response.');
+        dropAssistantNode(conv.id, replyId);
+      }
     } finally {
+      streamAbortRef.current = null;
       setIsLoading(false);
     }
   };
@@ -868,7 +1169,7 @@ export default function App() {
         const leaf = deepestLeaf(c.messages, target.id);
         return { ...c, activeLeafId: leaf?.id ?? target.id };
       });
-      persistState(next, settings);
+      persistState(next, settingsRef.current);
       return next;
     });
   };
@@ -878,7 +1179,8 @@ export default function App() {
     if (!text || isLoading) return;
     const conv = activeConversation;
     if (!conv) return;
-    if (!isEndpointReady(activeEndpoint)) {
+    const endpoint = endpointForConversation(conv);
+    if (!endpoint || !isEndpointReady(endpoint)) {
       setErrorMessage('Please add or configure a provider in Settings.');
       setIsSettingsOpen(true);
       return;
@@ -905,75 +1207,105 @@ export default function App() {
       parentId: newUser.id,
     };
 
-    setConversations((prev) =>
-      prev.map((c) =>
-        c.id !== conv.id
-          ? c
-          : {
-              ...c,
-              updatedAt: Date.now(),
-              messages: [...c.messages, newUser, newAssistant],
-              activeLeafId: newAssistant.id,
-            }
-      )
+    // Compute eagerly and sync the ref so a fast stream can't resolve
+    // before the appended nodes are visible to commitAssistantReply.
+    const convsWithEdit = conversationsRef.current.map((c) =>
+      c.id !== conv.id
+        ? c
+        : {
+            ...c,
+            updatedAt: Date.now(),
+            messages: [...c.messages, newUser, newAssistant],
+            activeLeafId: newAssistant.id,
+          }
     );
+    conversationsRef.current = convsWithEdit;
+    setConversations(convsWithEdit);
+    persistState(convsWithEdit, settingsRef.current);
     setIsLoading(true);
     setErrorMessage(null);
 
-    try {
-      let acc = '';
-      const flusher = createTextFlusher((text) => {
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id !== conv.id
-              ? c
-              : {
-                  ...c,
-                  messages: c.messages.map((m) =>
-                    m.id === newAssistant.id ? { ...m, content: text } : m
-                  ),
-                }
-          )
-        );
-      });
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+    let accumulatedContent = '';
 
-      await sendChatMessage({
-        endpoint: activeEndpoint,
-        model: conv.model || activeEndpoint?.models[0]?.id,
-        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
-        messages: buildContextForAI([...contextBefore, newUser]),
-        onDelta: (delta) => {
-          acc += delta;
-          flusher.push(acc);
-        },
-      });
-
-      flusher.flush();
-
+    const flusher = createTextFlusher((streamText) => {
       setConversations((prev) => {
-        persistState(prev, settingsRef.current);
-        return prev;
-      });
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to regenerate response.');
-      setConversations((prev) =>
-        prev.map((c) =>
+        const next = prev.map((c) =>
           c.id !== conv.id
             ? c
             : {
                 ...c,
-                messages: c.messages.filter((m) => m.id !== newAssistant.id),
-                activeLeafId: target.id,
+                messages: c.messages.map((m) =>
+                  m.id === newAssistant.id ? { ...m, content: streamText } : m
+                ),
               }
-        )
-      );
+        );
+        conversationsRef.current = next;
+        schedulePersist(next);
+        return next;
+      });
+    });
+
+    try {
+      const reply = await sendChatMessage({
+        endpoint,
+        model: conv.model || endpoint.models[0]?.id,
+        systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        messages: buildContextForAI([...contextBefore, newUser]),
+        signal: abortController.signal,
+        onDelta: (delta) => {
+          accumulatedContent += delta;
+          flusher.push(accumulatedContent);
+        },
+      });
+
+      flusher.flush();
+      commitAssistantReply(conv.id, newAssistant.id, reply || accumulatedContent);
+    } catch (err: any) {
+      flusher.cancel();
+      if (err?.name === 'AbortError') {
+        // Keep the edited user message and whatever partial reply streamed in.
+        commitAssistantReply(conv.id, newAssistant.id, accumulatedContent);
+      } else {
+        setErrorMessage(err.message || 'Failed to regenerate response.');
+        // Roll back both new nodes so the edited message stays the branch tip.
+        const next = conversationsRef.current.map((c) => {
+          if (c.id !== conv.id) return c;
+          const messages = c.messages.filter(
+            (m) => m.id !== newUser.id && m.id !== newAssistant.id
+          );
+          const leaf = parentId
+            ? deepestLeaf(messages, parentId)
+            : messages.length
+              ? deepestLeaf(messages, messages[messages.length - 1].id)
+              : undefined;
+          return {
+            ...c,
+            updatedAt: Date.now(),
+            messages,
+            activeLeafId: leaf?.id ?? target.id,
+          };
+        });
+        conversationsRef.current = next;
+        setConversations(next);
+        void persistState(next, settingsRef.current);
+      }
     } finally {
+      streamAbortRef.current = null;
       setIsLoading(false);
     }
   };
 
   const handleToggleCheckpoint = (messageId: string, label?: string) => {
     if (isLoading || isCompressing) return;
+    const targetMsg = conversationsRef.current
+      .find((c) => c.id === activeId)
+      ?.messages.find((m) => m.id === messageId);
+    if (targetMsg && isCompressionCheckpoint(targetMsg)) {
+      addToast('info', 'Compression checkpoints are permanent.');
+      return;
+    }
     let added = false;
     setConversations((prev) => {
       const next = prev.map((c) => {
@@ -1000,11 +1332,17 @@ export default function App() {
     addToast('info', added ? 'Checkpoint saved.' : 'Checkpoint removed.');
   };
 
-  const handleCompressConversation = async (targetConvId?: string) => {
+  const handleCompressConversation = async (
+    targetConvId?: string,
+    /** Fresh conversation list when called right after a send — the render
+     *  snapshot would not contain the messages that were just added. */
+    knownConversations?: Conversation[]
+  ) => {
     if (isCompressing) return;
     if (!targetConvId && isLoading) return;
+    const convSource = knownConversations ?? conversationsRef.current;
     const conv = targetConvId
-      ? conversations.find((c) => c.id === targetConvId) || activeConversation
+      ? convSource.find((c) => c.id === targetConvId) || activeConversation
       : activeConversation;
     if (!conv) return;
 
@@ -1060,6 +1398,7 @@ export default function App() {
     const compEndpoint =
       (compSettings.endpointId &&
         settings.endpoints.find((e) => e.id === compSettings.endpointId)) ||
+      endpointForConversation(conv) ||
       activeEndpoint;
 
     if (!isEndpointReady(compEndpoint)) {
@@ -1119,11 +1458,17 @@ export default function App() {
       console.error('Compression error:', err);
       const msg = err?.message || 'Failed to compress conversation.';
       setErrorMessage(msg);
-      addToast('error', msg);
     } finally {
       setIsCompressing(false);
     }
   };
+
+  // Keep the compress shortcut pointed at the latest handler.
+  useEffect(() => {
+    compressActionRef.current = () => {
+      void handleCompressConversation();
+    };
+  });
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-th-main text-th-text">
@@ -1133,13 +1478,19 @@ export default function App() {
         onSelectConversation={(id) => {
           setActiveId(id);
           setErrorMessage(null);
+          if (isCompact) setIsSidebarOpen(false);
         }}
-        onNewChat={handleNewChat}
+        onNewChat={() => {
+          handleNewChat();
+          if (isCompact) setIsSidebarOpen(false);
+        }}
         onDeleteConversation={handleDeleteConversation}
         onRenameConversation={handleRenameConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         isOpen={isSidebarOpen}
         onToggleOpen={() => setIsSidebarOpen(!isSidebarOpen)}
+        overlay={isCompact}
+        searchFocusNonce={searchFocusNonce}
         settings={settings}
       />
 
@@ -1192,14 +1543,18 @@ export default function App() {
           onCompress={() => void handleCompressConversation()}
           isCompressing={isCompressing}
           onToggleCheckpoint={handleToggleCheckpoint}
+          onAbort={handleAbortStream}
+          onNotify={(type, msg) => addToast(type, msg)}
         />
       </main>
 
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+        compact={isCompact}
         settings={settings}
         onSave={handleSaveSettings}
+        onNotify={(msg) => addToast('success', msg)}
         appVersion={appVersion}
         updateState={updateState}
         onCheckUpdates={handleCheckForUpdates}
@@ -1240,75 +1595,52 @@ export default function App() {
       )}
 
       {updatedModal && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => {
+        <Modal
+          onClose={() => {
             try {
               localStorage.setItem('quite_last_seen_version', updatedModal.version);
             } catch {}
             setUpdatedModal(null);
           }}
+          backdropClassName="z-[80] bg-black/70"
+          panelClassName="w-[440px] max-w-[90vw] p-5"
         >
-          <div
-            className="bg-th-panel border border-th-border w-[440px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2.5 mb-2 text-emerald-500">
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <h3 className="text-sm font-semibold text-th-text">
-                Quite Updated to v{updatedModal.version}
-              </h3>
-            </div>
-            <div className="max-h-56 overflow-y-auto pr-1 text-xs text-th-text-2 mb-5">
-              <MarkdownContent content={updatedModal.notes} />
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    localStorage.setItem('quite_last_seen_version', updatedModal.version);
-                  } catch {}
-                  setUpdatedModal(null);
-                }}
-                className="px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
-              >
-                OK
-              </button>
-            </div>
+          <div className="flex items-center gap-2.5 mb-2 text-emerald-500">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            <h3 className="text-sm font-semibold text-th-text">
+              Quite Updated to v{updatedModal.version}
+            </h3>
           </div>
-        </div>
+          <div className="max-h-56 overflow-y-auto pr-1 text-xs text-th-text-2 mb-5">
+            <MarkdownContent content={updatedModal.notes} />
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.setItem('quite_last_seen_version', updatedModal.version);
+                } catch {}
+                setUpdatedModal(null);
+              }}
+              className="px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        </Modal>
       )}
 
-      {toasts.map((t) => (
-        <Toast key={t.id} toast={t} onDismiss={dismissToast} />
-      ))}
-    </div>
-  );
-}
+      {settings.smoothCursor !== false && <TextCaret />}
+      <ThemedTooltip />
 
-function Toast({ toast, onDismiss }: { toast: { id: string; type: 'success' | 'info' | 'warn' | 'error'; text: string }; onDismiss: (id: string) => void }) {
-  const colors: Record<string, string> = {
-    success: 'bg-emerald-900/90 border-emerald-500/40 text-emerald-100',
-    info: 'bg-blue-900/90 border-blue-500/40 text-blue-100',
-    warn: 'bg-amber-900/90 border-amber-500/40 text-amber-100',
-    error: 'bg-rose-900/90 border-rose-500/40 text-rose-100',
-  };
-
-  return (
-    <div
-      className={`fixed bottom-4 left-4 z-50 px-4 py-3 rounded-lg border text-sm font-medium shadow-lg backdrop-blur-sm animate-in fade-in slide-in-from-bottom-2 duration-300 ${colors[toast.type]}`}
-    >
-      <div className="flex items-center gap-2">
-        <CheckCircle className="w-4 h-4 shrink-0" />
-        <span>{toast.text}</span>
-        <button
-          onClick={() => onDismiss(toast.id)}
-          className="ml-auto shrink-0 opacity-70 hover:opacity-100"
-        >
-          <X className="w-3 h-3" />
-        </button>
-      </div>
+      {toasts.length > 0 && (
+        <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 items-end pointer-events-none">
+          {toasts.map((t, i) => (
+            <Toast key={t.id} toast={t} onDismiss={dismissToast} delay={i * 70} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

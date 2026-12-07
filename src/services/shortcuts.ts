@@ -7,6 +7,12 @@ export const defaultShortcuts: ShortcutConfig = {
   openSettings: 'Ctrl+,',
   newChat: 'Ctrl+N',
   toggleMap: 'Ctrl+M',
+  compress: 'Ctrl+.',
+  searchChats: 'Ctrl+/',
+  copyLastReply: 'Ctrl+Shift+C',
+  exportChat: 'Ctrl+E',
+  nextChat: 'Ctrl+Shift+]',
+  prevChat: 'Ctrl+Shift+[',
 };
 
 const MODIFIER_KEYS = ['control', 'meta', 'alt', 'shift'];
@@ -21,9 +27,12 @@ export function matchShortcut(e: KeyboardEvent, combo: string): boolean {
 
   const keyToken = normalizeToken(parts[parts.length - 1]);
 
-  // Dedicated right/left Alt (e.code based, since e.key is just "Alt")
-  if (keyToken === 'rightalt') return e.code === 'AltRight';
-  if (keyToken === 'leftalt') return e.code === 'AltLeft';
+  // Dedicated right/left Alt (e.code based, since e.key is just "Alt").
+  // AltGr shows up as Ctrl+Alt, so extra modifiers must not match.
+  if (keyToken === 'rightalt' || keyToken === 'leftalt') {
+    const expected = keyToken === 'rightalt' ? 'AltRight' : 'AltLeft';
+    return e.code === expected && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  }
 
   if (MODIFIER_KEYS.includes(keyToken)) return false;
 

@@ -12,6 +12,7 @@ import {
   Pencil,
   AlertTriangle,
 } from 'lucide-react';
+import { ConfirmDialog } from './common/ConfirmDialog';
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 480;
@@ -28,6 +29,10 @@ interface SidebarProps {
   onOpenSettings: () => void;
   isOpen: boolean;
   onToggleOpen: () => void;
+  /** Compact mode: render as a floating overlay drawer instead of pushing content. */
+  overlay?: boolean;
+  /** Increment to focus the search field (keyboard shortcut). */
+  searchFocusNonce?: number;
   settings: AppSettings;
 }
 
@@ -41,9 +46,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   isOpen,
   onToggleOpen,
+  overlay = false,
+  searchFocusNonce = 0,
   settings,
 }) => {
   const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   
   // Resizable width state
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -98,6 +106,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [sidebarWidth]);
 
   // Menu state: convId and coordinates (either button-anchored or mouse click for right-click)
+  // In overlay mode the drawer floats above the chat — cap its width so a
+  // previously-resized wide sidebar can't cover nearly the whole window.
+  const drawerWidth = overlay
+    ? Math.min(sidebarWidth, Math.max(220, Math.floor(window.innerWidth * 0.78)))
+    : sidebarWidth;
+
   const [menuState, setMenuState] = useState<{
     convId: string;
     x: number;
@@ -138,6 +152,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [menuState]);
 
+  // Focus the search field when the search shortcut fires. Deferred a frame
+  // so the overlay drawer has finished opening in compact mode.
+  useEffect(() => {
+    if (searchFocusNonce === 0) return;
+    const id = requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [searchFocusNonce]);
+
+  // Escape closes the overlay drawer.
+  useEffect(() => {
+    if (!overlay || !isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onToggleOpen();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlay, isOpen, onToggleOpen]);
+
   // Focus rename input on start
   useEffect(() => {
     if (editingId) {
@@ -157,6 +192,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         c.messages.some((m) => (m.content || '').toLowerCase().includes(q))
     );
   }, [conversations, query]);
+
+  // Bucket conversations by recency so long histories stay scannable.
+  const grouped = useMemo(() => {
+    const day = 86400000;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayTs = today.getTime();
+    const buckets: { label: string; items: Conversation[] }[] = [
+      { label: 'Today', items: [] },
+      { label: 'Yesterday', items: [] },
+      { label: 'Previous 7 days', items: [] },
+      { label: 'Older', items: [] },
+    ];
+    for (const c of filtered) {
+      const ts = new Date(c.updatedAt || c.createdAt || Date.now())
+        .setHours(0, 0, 0, 0);
+      if (ts >= todayTs) buckets[0].items.push(c);
+      else if (ts >= todayTs - day) buckets[1].items.push(c);
+      else if (ts >= todayTs - 7 * day) buckets[2].items.push(c);
+      else buckets[3].items.push(c);
+    }
+    return buckets.filter((b) => b.items.length > 0);
+  }, [filtered]);
 
   const handleStartRename = (conv: Conversation) => {
     setMenuState(null);
@@ -191,18 +249,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
+      {/* Backdrop for overlay (compact) mode — click to dismiss the drawer. */}
+      {overlay && isOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] animate-in fade-in duration-200"
+          onClick={onToggleOpen}
+        />
+      )}
       <aside
-        style={{ width: isOpen ? `${sidebarWidth}px` : '0px' }}
-        className={`relative h-[calc(100vh-1rem)] my-2 bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity] ease-in-out ${
+        style={{ width: isOpen ? `${drawerWidth}px` : '0px' }}
+        className={`bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity,transform] ease-in-out ${
           isResizing ? 'duration-0 select-none' : 'duration-300'
         } ${
-          isOpen
-            ? 'opacity-100 border-y border-r border-th-border-subtle rounded-r-2xl'
-            : 'opacity-0 border border-transparent pointer-events-none'
+          overlay
+            ? `fixed left-2 top-2 bottom-2 z-40 border border-th-border-subtle rounded-2xl shadow-2xl ${
+                isOpen ? 'opacity-100' : 'opacity-0 border-transparent pointer-events-none'
+              }`
+            : `relative h-[calc(100vh-1rem)] my-2 ${
+                isOpen
+                  ? 'opacity-100 border-y border-r border-th-border-subtle rounded-r-2xl'
+                  : 'opacity-0 border border-transparent pointer-events-none'
+              }`
         }`}
       >
         <div
-          style={{ width: `${sidebarWidth}px` }}
+          style={{ width: `${drawerWidth}px` }}
           className={`h-full flex flex-col justify-between overflow-hidden transition-opacity duration-200 ${
             isOpen ? 'opacity-100' : 'opacity-0'
           }`}
@@ -236,6 +307,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="relative no-drag">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-th-faint pointer-events-none" />
               <input
+                ref={searchInputRef}
+                data-sidebar-search
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -267,7 +340,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {conversations.length === 0 ? 'Start a new chat' : 'No chats found'}
               </div>
             ) : (
-              filtered.map((conv) => {
+              grouped.map((bucket) => (
+                <div key={bucket.label} className="mb-1.5 last:mb-0">
+                  <p className="px-3 pt-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-th-faint select-none">
+                    {bucket.label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {bucket.items.map((conv) => {
                 const isActive = conv.id === activeId;
                 const isEditing = conv.id === editingId;
                 const isMenuOpen = menuState?.convId === conv.id;
@@ -289,7 +368,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all ${
                       isActive
-                        ? 'bg-th-surface text-th-text font-medium'
+                        ? 'bg-th-surface text-th-text font-medium shadow-[inset_2px_0_0_0_var(--th-accent)]'
                         : 'text-th-muted hover:text-th-text-2 hover:bg-th-surface/60'
                     }`}
                   >
@@ -336,7 +415,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     )}
                   </div>
                 );
-              })
+                    })}
+                  </div>
+                </div>
+              ))
             )}
           </div>
 
@@ -352,8 +434,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Resizer Handle */}
-        {isOpen && (
+        {/* Resizer Handle (hidden in overlay mode — width is fixed there) */}
+        {isOpen && !overlay && (
           <div
             onMouseDown={startResizing}
             title="Drag to resize sidebar"
@@ -405,39 +487,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Warning Popup for Delete Confirmation */}
       {deleteWarningConv && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => setDeleteWarningConv(null)}
-        >
-          <div
-            className="bg-th-panel border border-th-border w-[360px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center gap-2.5 mb-2 text-amber-500">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <h3 className="text-sm font-semibold text-th-text">Delete Chat?</h3>
-            </div>
-            <p className="text-xs text-th-muted leading-relaxed mb-5">
-              Are you sure you want to delete <span className="text-th-text font-medium">"{deleteWarningConv.title || 'Untitled Chat'}"</span>? This action cannot be undone and all conversation branches will be lost.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteWarningConv(null)}
-                className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="px-3 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-500 transition-colors font-medium shadow cursor-pointer"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          zIndex={70}
+          title={
+            <span className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+              Delete Chat?
+            </span>
+          }
+          message={
+            <>
+              Are you sure you want to delete{' '}
+              <span className="text-th-text font-medium">
+                "{deleteWarningConv.title || 'Untitled Chat'}"
+              </span>
+              ? This action cannot be undone and all conversation branches will be
+              lost.
+            </>
+          }
+          confirmLabel="Delete"
+          onCancel={() => setDeleteWarningConv(null)}
+          onConfirm={handleConfirmDelete}
+        />
       )}
     </>
   );

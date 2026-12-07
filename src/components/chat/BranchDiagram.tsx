@@ -8,10 +8,21 @@ import {
   GitFork,
   CornerDownRight,
   Bookmark,
-  Minimize2,
+  Shrink,
+  Download,
 } from 'lucide-react';
-import { ChatMessage } from '../types';
-import { layoutTree, isCompressionCheckpoint } from '../services/branches';
+import { ChatMessage } from '../../types';
+import { layoutTree, isCompressionCheckpoint } from '../../services/branches';
+import {
+  allBranches,
+  branchToNode,
+  exportFileName,
+  saveTextFile,
+  toJson,
+  toMarkdown,
+} from '../../services/export';
+import { useDismissable } from '../../hooks/useToasts';
+import { ForkDialog } from '../common/ForkDialog';
 
 interface BranchDiagramProps {
   isOpen: boolean;
@@ -22,6 +33,7 @@ interface BranchDiagramProps {
   onSelectBranch: (messageId: string) => void;
   onForkToNewChat: (messageId: string, customName?: string) => void;
   onToggleCheckpoint?: (messageId: string) => void;
+  onNotify?: (type: 'success' | 'info' | 'warn' | 'error', text: string) => void;
 }
 
 interface View {
@@ -45,6 +57,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   onSelectBranch,
   onForkToNewChat,
   onToggleCheckpoint,
+  onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>({ k: 1, tx: 0, ty: 0 });
@@ -58,8 +71,36 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
-  const [forkName, setForkName] = useState('');
-  const forkInputRef = useRef<HTMLInputElement | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<'branch' | 'all'>('branch');
+  const [exportFormat, setExportFormat] = useState<'json' | 'md'>('json');
+  const [exporting, setExporting] = useState(false);
+  const exportRef = useDismissable(exportOpen, () => setExportOpen(false));
+
+  // Manual node dragging: offsets are committed per node id so a dragged
+  // subtree stays put; the live drag delta lives in dragNode until release.
+  const [nodeOffsets, setNodeOffsets] = useState<
+    Map<string, { dx: number; dy: number }>
+  >(new Map());
+  const [dragNode, setDragNode] = useState<{
+    id: string;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const dragRef = useRef<{
+    id: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  // Node/edge glide transitions only arm after the first layout paints, so
+  // opening the map doesn't animate every node in from the origin.
+  const [layoutSettled, setLayoutSettled] = useState(false);
 
   const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(
     null
@@ -83,6 +124,51 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   );
 
   const layout = useMemo(() => layoutTree(messages), [messages]);
+
+  // Ids of the dragged node plus every descendant — the "branch" that moves
+  // as a unit so edges stay attached.
+  const dragId = dragNode?.id ?? null;
+  const dragSubtreeIds = useMemo(() => {
+    if (!dragId) return null;
+    const byId = new Map(messages.map((m) => [m.id, m]));
+    const ids = new Set<string>([dragId]);
+    for (const m of messages) {
+      if (ids.has(m.id)) continue;
+      let cur = m.parentId ? byId.get(m.parentId) : undefined;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur.id)) {
+        if (cur.id === dragId) {
+          ids.add(m.id);
+          break;
+        }
+        seen.add(cur.id);
+        cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+      }
+    }
+    return ids;
+  }, [dragId, messages]);
+
+  // Reset manual positions when the tree structure changes or map reopens.
+  const structureKey = useMemo(
+    () => messages.map((m) => `${m.id}:${m.parentId ?? ''}`).join('|'),
+    [messages]
+  );
+  useEffect(() => {
+    setNodeOffsets(new Map());
+    setDragNode(null);
+    dragRef.current = null;
+  }, [structureKey, isOpen]);
+
+  /** Committed offset + live drag delta for a node id. */
+  const offsetFor = (id: string) => {
+    const committed = nodeOffsets.get(id);
+    const live =
+      dragNode && dragSubtreeIds?.has(id) ? dragNode : null;
+    return {
+      dx: (committed?.dx ?? 0) + (live?.dx ?? 0),
+      dy: (committed?.dy ?? 0) + (live?.dy ?? 0),
+    };
+  };
 
   const forkIds = useMemo(() => {
     const counts = new Map<string, number>();
@@ -168,17 +254,17 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setPos({ x: 0, y: 0 });
+    setLayoutSettled(false);
+    // Arm glide transitions one frame after the first fit so nodes don't
+    // animate in from (0,0) on open — they pop instead.
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setLayoutSettled(true))
+    );
     const lastActive = [...messages].reverse().find((m) => activePathIds.has(m.id));
     setSelectedId(lastActive ? lastActive.id : messages.length ? messages[messages.length - 1].id : null);
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
-
-  // Focus the fork name input whenever the dialog opens.
-  useEffect(() => {
-    if (forkDialog) {
-      requestAnimationFrame(() => forkInputRef.current?.focus());
-    }
-  }, [forkDialog]);
 
   const openForkDialog = (messageId: string) => {
     const msg = messages.find((m) => m.id === messageId);
@@ -187,25 +273,127 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       conversationTitle ||
       'Forked chat';
     const defaultName = snippet.replace(/\s+/g, ' ').trim().slice(0, 40) + ' (fork)';
-    setForkName('');
     setForkDialog({ messageId, defaultName });
   };
 
-  const confirmFork = () => {
-    if (!forkDialog) return;
-    const name = forkName.trim() || forkDialog.defaultName;
-    onForkToNewChat(forkDialog.messageId, name);
-    setForkDialog(null);
+  const doExport = async () => {
+    if (exporting || messages.length === 0) return;
+    setExporting(true);
+    try {
+      const branches =
+        exportScope === 'all'
+          ? allBranches(messages)
+          : [
+              branchToNode(
+                messages,
+                selectedId ?? messages[messages.length - 1]?.id
+              ),
+            ];
+      const ext = exportFormat === 'json' ? 'json' : 'md';
+      const content =
+        exportFormat === 'json'
+          ? toJson(conversationTitle, branches)
+          : toMarkdown(conversationTitle, branches);
+      const res = await saveTextFile({
+        defaultName: exportFileName(conversationTitle, ext),
+        content,
+        mime: ext === 'json' ? 'application/json' : 'text/markdown',
+        filters: [
+          {
+            name: ext === 'json' ? 'JSON' : 'Markdown',
+            extensions: [ext],
+          },
+        ],
+      });
+      setExportOpen(false);
+      if (res.saved) {
+        onNotify?.(
+          'success',
+          `Exported ${branches.length} branch${branches.length === 1 ? '' : 'es'}.`
+        );
+      } else if (res.error) {
+        onNotify?.('error', `Export failed: ${res.error}`);
+      }
+    } finally {
+      setExporting(false);
+    }
   };
+
+  // Keyboard pan: arrows or WASD glide the canvas while held. A rAF loop
+  // integrates velocity so motion is smooth and framerate-independent;
+  // Shift doubles the speed. Glide transitions are disabled while a key is
+  // held so the pan tracks 1:1.
+  const heldPanKeys = useRef(new Set<string>());
 
   useEffect(() => {
     if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    heldPanKeys.current.clear();
+
+    const SPEED = 900; // screen px / second
+
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const held = heldPanKeys.current;
+      if (held.size && !panRef.current) {
+        const boost = held.has('shift') ? 2.2 : 1;
+        let dx = 0;
+        let dy = 0;
+        if (held.has('ArrowLeft') || held.has('a') || held.has('A')) dx -= 1;
+        if (held.has('ArrowRight') || held.has('d') || held.has('D')) dx += 1;
+        if (held.has('ArrowUp') || held.has('w') || held.has('W')) dy -= 1;
+        if (held.has('ArrowDown') || held.has('s') || held.has('S')) dy += 1;
+        const len = Math.hypot(dx, dy) || 1;
+        const step = SPEED * boost * dt;
+        setAnimating(false);
+        setView((v) => ({
+          ...v,
+          tx: v.tx + (dx / len) * step,
+          ty: v.ty + (dy / len) * step,
+        }));
+      }
+      raf = requestAnimationFrame(loop);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+    raf = requestAnimationFrame(loop);
+
+    const PAN_KEYS = new Set([
+      'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+      'a', 'A', 'd', 'D', 'w', 'W', 's', 'S',
+    ]);
+    const isPanKey = (key: string) => PAN_KEYS.has(key) || key === 'Shift';
+    const keyName = (key: string) => (key === 'Shift' ? 'shift' : key);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        // Let the export popover consume Escape first.
+        if (!exportOpen) onClose();
+        return;
+      }
+      if (!isPanKey(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]'))
+        return;
+      e.preventDefault();
+      heldPanKeys.current.add(keyName(e.key));
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      heldPanKeys.current.delete(keyName(e.key));
+    };
+    const clear = () => heldPanKeys.current.clear();
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clear);
+    return () => {
+      cancelAnimationFrame(raf);
+      clear();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clear);
+    };
+  }, [isOpen, onClose, exportOpen]);
 
   const zoomBy = (factor: number) => {
     const el = containerRef.current;
@@ -330,6 +518,85 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             className="ml-auto flex items-center gap-0.5"
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {/* Export */}
+            <div className="relative" ref={exportRef}>
+              <button
+                onClick={() => setExportOpen((o) => !o)}
+                disabled={messages.length === 0}
+                title="Export chat"
+                aria-label="Export chat"
+                className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+              {exportOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-64 rounded-xl border border-th-border bg-th-panel shadow-xl z-50 p-3 animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-2 select-none">
+                    Export chat
+                  </div>
+
+                  <div className="text-[10px] text-th-muted mb-1 select-none">Scope</div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-th-surface mb-3">
+                    {(
+                      [
+                        ['branch', 'This branch'],
+                        ['all', 'All branches'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        onClick={() => setExportScope(value)}
+                        className={`px-2 py-1.5 text-[11px] rounded-md transition-colors cursor-pointer ${
+                          exportScope === value
+                            ? 'bg-th-elevated text-th-text font-medium shadow-sm'
+                            : 'text-th-muted hover:text-th-text'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="text-[10px] text-th-muted mb-1 select-none">Format</div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-th-surface mb-3">
+                    {(
+                      [
+                        ['json', 'JSON'],
+                        ['md', 'Markdown'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        onClick={() => setExportFormat(value)}
+                        className={`px-2 py-1.5 text-[11px] rounded-md transition-colors cursor-pointer ${
+                          exportFormat === value
+                            ? 'bg-th-elevated text-th-text font-medium shadow-sm'
+                            : 'text-th-muted hover:text-th-text'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={() => void doExport()}
+                    disabled={exporting}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-medium rounded-lg bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {exporting
+                      ? 'Exporting…'
+                      : `Export ${exportScope === 'all' ? `all ${allBranches(messages).length} branches` : 'branch'}`}
+                  </button>
+                  <p className="mt-2 text-[10px] leading-4 text-th-faint select-none">
+                    Includes only message roles and content — no model, time, or
+                    provider data. "This branch" follows the selected node.
+                  </p>
+                </div>
+              )}
+            </div>
+            <div className="w-px h-4 bg-th-border mx-1" />
             <button
               onClick={() => zoomBy(0.8)}
               title="Zoom out"
@@ -370,7 +637,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         </div>
 
         {/* Graph */}
-        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main">
+        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main map-dot-grid">
           {layout.nodes.length === 0 ? (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-th-faint">
               No messages yet.
@@ -378,7 +645,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           ) : (
             <svg
               className="w-full h-full select-none"
-              style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
+              style={{ cursor: dragging || dragNode?.moved ? 'grabbing' : 'grab', touchAction: 'none' }}
               onPointerDown={onPanDown}
               onPointerMove={onPanMove}
               onPointerUp={onPanUp}
@@ -398,19 +665,35 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const active =
                     activePathIds.has(edge.parentId) &&
                     activePathIds.has(edge.childId);
-                  const dy = edge.y2 - edge.y1;
-                  const cp1y = edge.y1 + dy * 0.35;
-                  const cp2y = edge.y2 - dy * 0.35;
+                  // Endpoints follow any committed/live node offsets so
+                  // connectors stay attached while branches are dragged.
+                  const pOff = offsetFor(edge.parentId);
+                  const cOff = offsetFor(edge.childId);
+                  const x1 = edge.x1 + pOff.dx;
+                  const y1 = edge.y1 + pOff.dy;
+                  const x2 = edge.x2 + cOff.dx;
+                  const y2 = edge.y2 + cOff.dy;
+                  const dy = y2 - y1;
+                  const cp1y = y1 + dy * 0.35;
+                  const cp2y = y2 - dy * 0.35;
+                  const d = `M ${x1} ${y1 + 9} C ${x1} ${cp1y}, ${x2} ${cp2y}, ${x2} ${y2 - 9}`;
                   return (
                     <path
                       key={edge.id}
-                      d={`M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`}
+                      d={d}
                       fill="none"
                       stroke={active ? 'var(--th-accent)' : 'var(--th-border-strong)'}
                       strokeWidth={active ? 2 : 1.5}
                       strokeLinecap="round"
                       opacity={active ? 0.95 : 0.65}
-                      style={{ transition: 'stroke 160ms ease, stroke-width 160ms ease' }}
+                      style={{
+                        // CSS `d` transitions the curve geometry itself, so
+                        // edges glide along with their nodes on layout changes.
+                        d: `path("${d}")`,
+                        transition: layoutSettled
+                          ? 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
+                          : 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
+                      }}
                     />
                   );
                 })}
@@ -422,14 +705,89 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const isFork = forkIds.has(node.message.id);
                   const isCompressed = isCompressionCheckpoint(node.message);
                   const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
+                  const nodeOff = offsetFor(node.message.id);
+                  const liveDragging = Boolean(
+                    dragNode?.moved && dragSubtreeIds?.has(node.message.id)
+                  );
 
                   return (
                     <g
                       key={node.message.id}
-                      transform={`translate(${node.x} ${node.y})`}
-                      className="cursor-pointer"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => setSelectedId(node.message.id)}
+                      // CSS transform (not the attribute) so positions glide
+                      // smoothly when the layout reflows — e.g. a new reply
+                      // pushes sibling branches apart. Manual drag offsets are
+                      // added on top; live drags disable the transition so the
+                      // node tracks the pointer 1:1.
+                      style={{
+                        transform: `translate(${node.x + nodeOff.dx}px, ${node.y + nodeOff.dy}px)`,
+                        transition:
+                          liveDragging || !layoutSettled
+                            ? 'none'
+                            : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }}
+                      className={liveDragging ? 'cursor-grabbing' : 'cursor-pointer'}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        suppressClickRef.current = false;
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                        dragRef.current = {
+                          id: node.message.id,
+                          pointerId: e.pointerId,
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          dx: 0,
+                          dy: 0,
+                          moved: false,
+                        };
+                      }}
+                      onPointerMove={(e) => {
+                        setHovered((h) =>
+                          h && h.id === node.message.id
+                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
+                            : h
+                        );
+                        const d = dragRef.current;
+                        if (!d || d.id !== node.message.id || e.pointerId !== d.pointerId) return;
+                        const dx = (e.clientX - d.startX) / view.k;
+                        const dy = (e.clientY - d.startY) / view.k;
+                        const moved =
+                          d.moved ||
+                          Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 3;
+                        dragRef.current = { ...d, dx, dy, moved };
+                        setDragNode({ id: d.id, dx, dy, moved });
+                      }}
+                      onPointerUp={(e) => {
+                        const d = dragRef.current;
+                        if (!d || e.pointerId !== d.pointerId) return;
+                        dragRef.current = null;
+                        if (d.moved) {
+                          // Commit the live delta into permanent offsets for
+                          // every node in the dragged subtree.
+                          suppressClickRef.current = true;
+                          const live = { dx: d.dx, dy: d.dy };
+                          const ids = dragSubtreeIds ?? new Set([d.id]);
+                          setNodeOffsets((prev) => {
+                            const next = new Map(prev);
+                            for (const id of ids) {
+                              const o = next.get(id) ?? { dx: 0, dy: 0 };
+                              next.set(id, { dx: o.dx + live.dx, dy: o.dy + live.dy });
+                            }
+                            return next;
+                          });
+                        }
+                        setDragNode(null);
+                      }}
+                      onPointerCancel={() => {
+                        dragRef.current = null;
+                        setDragNode(null);
+                      }}
+                      onClick={() => {
+                        if (suppressClickRef.current) {
+                          suppressClickRef.current = false;
+                          return;
+                        }
+                        setSelectedId(node.message.id);
+                      }}
                       onPointerEnter={(e) =>
                         setHovered({
                           id: node.message.id,
@@ -437,17 +795,26 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                           clientY: e.clientY,
                         })
                       }
-                      onPointerMove={(e) =>
-                        setHovered((h) =>
-                          h && h.id === node.message.id
-                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
-                            : h
-                        )
-                      }
                       onPointerLeave={() => setHovered(null)}
                     >
+                      {/* Pop-in wrapper: scales around the node center without
+                          touching the positioned outer group. */}
+                      <g
+                        className="map-node-pop"
+                        style={{ animationDelay: `${Math.min(node.depth * 45, 450)}ms` }}
+                      >
                       {/* hit target */}
                       <circle r={14} fill="transparent" />
+
+                      {isSelected && (
+                        <circle
+                          className="map-node-ping"
+                          r={isCompressed ? 12 : 10}
+                          fill="none"
+                          stroke={isCompressed ? '#fbbf24' : '#34d399'}
+                          strokeWidth={1.5}
+                        />
+                      )}
 
                       {isFork && (
                         <circle
@@ -524,6 +891,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                           )}
                         </>
                       )}
+                      </g>
                     </g>
                   );
                 })}
@@ -589,6 +957,10 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 <span className="w-2 h-2 rotate-45 rounded-[1px] bg-amber-500" />
                 Compressed
               </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full border border-dashed border-zinc-500" />
+                Branch point
+              </span>
             </div>
           )}
         </div>
@@ -601,7 +973,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 <div className="text-[10px] uppercase tracking-wide text-th-muted mb-0.5 flex items-center gap-1.5">
                   {isCompressionCheckpoint(selected) ? (
                     <span className="text-amber-500 font-semibold flex items-center gap-1">
-                      <Minimize2 className="w-3 h-3" />
+                      <Shrink className="w-3 h-3" />
                       Compression Checkpoint · {selected.compressedCount} messages
                     </span>
                   ) : (
@@ -647,7 +1019,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             </>
           ) : (
             <p className="text-[11px] text-th-faint">
-              Hover a dot to read its message · scroll to zoom · drag to pan
+              Hover a dot to read its message · drag a dot to move its branch · scroll to zoom · drag canvas to pan
             </p>
           )}
         </div>
@@ -655,53 +1027,14 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
 
       {/* Fork confirmation dialog */}
       {forkDialog && (
-        <div
-          className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 backdrop-blur-[2px] rounded-2xl"
-          onPointerDown={(e) => { if (e.target === e.currentTarget) setForkDialog(null); }}
-        >
-          <div className="w-[340px] rounded-2xl border border-th-border bg-th-panel shadow-2xl p-5 flex flex-col gap-4">
-            <div className="flex items-center gap-2.5">
-              <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
-              <span className="text-sm font-semibold text-th-text">Fork to new chat</span>
-            </div>
-
-            <p className="text-[11px] text-th-muted leading-relaxed -mt-1">
-              A new conversation will be created from this point in the branch. Give it a name or press <kbd className="px-1 py-0.5 rounded bg-th-surface text-th-text-2 font-mono text-[10px] border border-th-border">Enter</kbd> to use the default.
-            </p>
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-[10px] uppercase tracking-wide text-th-faint">Chat name</label>
-              <input
-                ref={forkInputRef}
-                type="text"
-                value={forkName}
-                onChange={(e) => setForkName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); confirmFork(); }
-                  if (e.key === 'Escape') setForkDialog(null);
-                }}
-                placeholder={forkDialog.defaultName}
-                className="w-full bg-th-input border border-th-border rounded-lg px-3 py-2 text-sm text-th-text placeholder:text-th-faint focus:outline-none focus:border-emerald-500/60 transition-colors"
-              />
-            </div>
-
-            <div className="flex gap-2 justify-end">
-              <button
-                onClick={() => setForkDialog(null)}
-                className="px-3 py-1.5 text-[11px] rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmFork}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 transition-colors cursor-pointer font-medium"
-              >
-                <GitFork className="w-3.5 h-3.5" />
-                {forkName.trim() ? 'Fork' : `Fork as "${forkDialog.defaultName.slice(0, 28)}…"`}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ForkDialog
+          defaultName={forkDialog.defaultName}
+          onConfirm={(name) => {
+            onForkToNewChat(forkDialog.messageId, name);
+            setForkDialog(null);
+          }}
+          onCancel={() => setForkDialog(null)}
+        />
       )}
     </div>
   );

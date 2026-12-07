@@ -7,6 +7,8 @@ export interface SendMessageOptions {
   systemPrompt?: string;
   messages: ChatMessage[];
   onDelta?: (delta: string) => void;
+  /** Abort the in-flight request (streaming transports only). */
+  signal?: AbortSignal;
 }
 
 /** Typing "none" (any case) means this provider needs no API key. */
@@ -142,10 +144,10 @@ function createSseParser(onDelta: (delta: string) => void) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith(':')) continue;
       if (trimmed === 'data: [DONE]') continue;
-      if (!trimmed.startsWith('data: ')) continue;
+      if (!trimmed.startsWith('data:')) continue;
 
       try {
-        const data = JSON.parse(trimmed.slice(6));
+        const data = JSON.parse(trimmed.slice(5).trimStart());
         const delta = data.choices?.[0]?.delta?.content || '';
         if (delta) onDelta(delta);
       } catch {
@@ -189,30 +191,55 @@ async function readSse(
   return fullText;
 }
 
+function abortedError(): DOMException {
+  return new DOMException('The operation was aborted.', 'AbortError');
+}
+
 async function streamViaElectron(
   url: string,
   headers: Record<string, string>,
   body: string,
-  onDelta: (delta: string) => void
+  onDelta: (delta: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortedError());
+      return;
+    }
+
     let fullText = '';
+    let settled = false;
     const feed = createSseParser((delta) => {
       fullText += delta;
       onDelta(delta);
     });
 
-    window.electronAPI!.streamChat(
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onSignalAbort);
+      fn();
+    };
+
+    const abortStream = window.electronAPI!.streamChat(
       { url, headers, body },
       {
         onChunk: (text) => feed(text),
         onDone: () => {
           feed('\n');
-          resolve(fullText);
+          settle(() => resolve(fullText));
         },
-        onError: (message) => reject(new Error(message)),
+        onError: (message) => settle(() => reject(new Error(message))),
+        onAbort: () => settle(() => reject(abortedError())),
       }
     );
+
+    const onSignalAbort = () => {
+      abortStream();
+      settle(() => reject(abortedError()));
+    };
+    signal?.addEventListener('abort', onSignalAbort, { once: true });
   });
 }
 
@@ -220,12 +247,14 @@ async function streamViaDevProxy(
   url: string,
   headers: Record<string, string>,
   body: string,
-  onDelta: (delta: string) => void
+  onDelta: (delta: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const response = await fetch(DEV_PROXY_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, headers, body }),
+    signal,
   });
   if (!response.ok) {
     throw new Error(formatApiError(response.status, await response.text()));
@@ -361,18 +390,8 @@ export async function sendChatMessage({
   systemPrompt,
   messages,
   onDelta,
+  signal,
 }: SendMessageOptions): Promise<string> {
-  // Reject image attachments for models that do not support vision input.
-  const hasImages = messages.some((m) => m.images && m.images.length > 0);
-  if (hasImages) {
-    const imageList = messages
-      .flatMap((m) => m.images || [])
-      .join(', ');
-    throw new Error(
-      `Cannot read "${imageList}" (this model does not support image input).`
-    );
-  }
-
   const url = chatCompletionsUrl(endpoint.baseUrl);
 
   const formattedMessages: { role: string; content: string }[] = [];
@@ -400,13 +419,13 @@ export async function sendChatMessage({
 
   if (onDelta) {
     if (typeof window !== 'undefined' && window.electronAPI?.streamChat) {
-      return streamViaElectron(url, headers, body, onDelta);
+      return streamViaElectron(url, headers, body, onDelta, signal);
     }
     if (canUseDevProxy()) {
-      return streamViaDevProxy(url, headers, body, onDelta);
+      return streamViaDevProxy(url, headers, body, onDelta, signal);
     }
 
-    const response = await fetch(url, { method: 'POST', headers, body });
+    const response = await fetch(url, { method: 'POST', headers, body, signal });
     if (!response.ok) {
       throw new Error(formatApiError(response.status, await response.text()));
     }

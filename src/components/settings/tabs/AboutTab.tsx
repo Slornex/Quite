@@ -1,0 +1,219 @@
+import React from 'react';
+import { ExternalLink, RefreshCw, Download, RotateCcw, Github } from 'lucide-react';
+import { AppUpdateState } from '../../../types';
+import { MarkdownContent } from '../../markdown/MarkdownContent';
+
+interface AboutTabProps {
+  appVersion: string;
+  updateState: AppUpdateState;
+  onCheckUpdates: () => void;
+  onDownloadUpdate: () => void;
+  onInstallUpdate: () => void;
+  onClearData: () => void;
+}
+
+const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <p className="text-[10px] font-medium uppercase tracking-wider text-th-faint px-1">
+    {children}
+  </p>
+);
+
+export const AboutTab: React.FC<AboutTabProps> = ({
+  appVersion,
+  updateState,
+  onCheckUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onClearData,
+}) => {
+  const status = updateState.status;
+  const busy = status === 'checking' || status === 'downloading';
+  const latestVersion = updateState.version?.replace(/^v/i, '') ?? '';
+
+  // Single context-aware action for the Updates card.
+  const updateAction =
+    status === 'downloaded'
+      ? { label: 'Restart & Install', icon: <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />, run: onInstallUpdate }
+      : status === 'available'
+        ? { label: `Download v${latestVersion}`, icon: <Download className="w-3.5 h-3.5 text-emerald-500" />, run: onDownloadUpdate }
+        : status === 'error'
+          ? { label: 'Retry check', icon: <RefreshCw className="w-3.5 h-3.5" />, run: onCheckUpdates }
+          : {
+              label: status === 'checking' ? 'Checking…' : status === 'downloading' ? `Downloading… ${Math.round(updateState.progress?.percent ?? 0)}%` : 'Check for updates',
+              icon: (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`}
+                />
+              ),
+              run: onCheckUpdates,
+            };
+
+  const statusText =
+    status === 'latest'
+      ? `You're on the latest version (v${appVersion}).`
+      : status === 'available'
+        ? `v${latestVersion} is available — you're on v${appVersion}.`
+        : status === 'downloaded'
+          ? `v${latestVersion} is downloaded and ready to install.`
+          : status === 'error'
+            ? updateState.error || 'Update check failed.'
+            : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* ── App ─────────────────────────────────────────── */}
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>App</SectionLabel>
+        <div className="bg-th-panel border border-th-border rounded-2xl p-5">
+          <div className="flex items-start gap-4">
+            <img
+              src="./logo.svg"
+              alt="Quite"
+              className="w-12 h-12 rounded-xl border border-th-border bg-th-surface p-1.5 shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-semibold text-th-text">Quite</h3>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-th-surface text-th-text-2 border border-th-border">
+                  v{appVersion}
+                </span>
+              </div>
+              <p className="text-xs text-th-muted mt-1.5 leading-relaxed">
+                A quiet, local-first AI chat desktop app with branching
+                conversations, custom system roles, and multi-provider support.
+              </p>
+              <a
+                href="https://github.com/slornex/Quite"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+              >
+                <Github className="w-3.5 h-3.5" />
+                GitHub Repository
+                <ExternalLink className="w-3 h-3 text-th-faint" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Updates ─────────────────────────────────────── */}
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>Updates</SectionLabel>
+        <div
+          className={`bg-th-panel rounded-2xl p-5 border ${
+            status === 'available' || status === 'downloaded'
+              ? 'border-emerald-500/35'
+              : 'border-th-border'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h4 className="text-sm font-semibold text-th-text">
+                {status === 'available'
+                  ? `Update v${latestVersion} available`
+                  : status === 'downloaded'
+                    ? `Update v${latestVersion} ready`
+                    : 'Software updates'}
+              </h4>
+              {statusText && (
+                <p className="text-xs text-th-muted mt-0.5 truncate">{statusText}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={updateAction.run}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-th-surface hover:bg-th-elevated disabled:opacity-70 border border-th-border text-xs font-medium text-th-text transition-colors shrink-0 cursor-pointer"
+            >
+              {updateAction.icon}
+              {updateAction.label}
+            </button>
+          </div>
+
+          {status === 'downloading' && (
+            <div className="mt-4 space-y-1.5">
+              <div className="h-2 w-full rounded-full bg-th-surface border border-th-border overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-150 rounded-full"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, updateState.progress?.percent ?? 0))}%`,
+                  }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] font-mono text-th-muted">
+                <span>{Math.round(updateState.progress?.percent ?? 0)}%</span>
+                {updateState.progress?.total ? (
+                  <span>
+                    {(updateState.progress.transferred / (1024 * 1024)).toFixed(1)} MB /{' '}
+                    {(updateState.progress.total / (1024 * 1024)).toFixed(1)} MB
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          {updateState.notes &&
+            (status === 'available' || status === 'downloaded') && (
+              <div className="border-t border-th-border mt-4 pt-3">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-th-muted block mb-2">
+                  What&apos;s New
+                </span>
+                <div className="max-h-48 overflow-y-auto pr-1 text-xs text-th-text-2">
+                  <MarkdownContent content={updateState.notes} />
+                </div>
+              </div>
+            )}
+        </div>
+      </div>
+
+      {/* ── Developer ───────────────────────────────────── */}
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>Developer</SectionLabel>
+        <div className="bg-th-panel border border-th-border rounded-2xl p-5 flex items-center gap-4">
+          <img
+            src="./slornex.png"
+            alt="Slornex"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none';
+            }}
+            className="w-12 h-12 rounded-full border border-th-border object-cover shrink-0 bg-th-surface"
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h4 className="text-sm font-semibold text-th-text">Slornex</h4>
+              <span className="text-[10px] uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded">
+                Developer
+              </span>
+            </div>
+            <p className="text-xs text-th-muted mt-1 leading-relaxed">
+              Creator &amp; maintainer of Quite. Building fast, private,
+              local-first AI tools.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Data ────────────────────────────────────────── */}
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>Data</SectionLabel>
+        <div className="bg-red-950/15 border border-red-900/40 rounded-2xl p-5 flex items-center justify-between gap-4">
+          <div>
+            <h4 className="text-sm font-semibold text-red-300">Clear App Data</h4>
+            <p className="text-xs text-th-muted mt-1 leading-relaxed">
+              Permanently delete all conversations, providers, API keys,
+              system roles, and shortcuts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClearData}
+            className="px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
+          >
+            Clear all data
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

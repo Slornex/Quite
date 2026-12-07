@@ -11,10 +11,4 @@ export const sessionKeys = {
   get(id: string): string {
     return store.get(id) ?? '';
   },
-  has(id: string): boolean {
-    return store.has(id);
-  },
-  clear(): void {
-    store.clear();
-  },
 };
