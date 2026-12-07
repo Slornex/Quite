@@ -249,14 +249,26 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
   // Ease towards the bottom instead of teleporting, so new messages and
   // streaming tokens glide into place rather than snapping the whole list.
+  const lastHeightRef = useRef<number>(0);
+  const growthRateRef = useRef<number>(0);
+
   const followBottom = () => {
     stopAutoScroll();
+    lastHeightRef.current = scrollRef.current?.scrollHeight ?? 0;
+    growthRateRef.current = 0;
     const step = () => {
       const el = scrollRef.current;
       if (!el) {
         scrollRaf.current = null;
         return;
       }
+      const currentHeight = el.scrollHeight;
+      const heightDelta = currentHeight - lastHeightRef.current;
+      lastHeightRef.current = currentHeight;
+      
+      // Track growth rate (pixels per frame)
+      growthRateRef.current = growthRateRef.current * 0.7 + heightDelta * 0.3;
+      
       const target = el.scrollHeight - el.clientHeight;
       const delta = target - el.scrollTop;
       if (Math.abs(delta) < 0.75) {
@@ -264,7 +276,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         scrollRaf.current = null;
         return;
       }
-      el.scrollTop += delta * 0.3;
+      // Follow generation speed: if content is growing fast, scroll faster
+      const baseEase = 0.3;
+      const growthBoost = Math.min(growthRateRef.current * 0.15, 0.5);
+      const ease = baseEase + growthBoost;
+      el.scrollTop += delta * ease;
       scrollRaf.current = requestAnimationFrame(step);
     };
     scrollRaf.current = requestAnimationFrame(step);
@@ -278,6 +294,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       // Switching chats should land at the bottom instantly.
       conversationKeyRef.current = key;
       stopAutoScroll();
+      lastHeightRef.current = 0;
+      growthRateRef.current = 0;
       el.scrollTop = el.scrollHeight;
       return;
     }
@@ -303,7 +321,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (!el) return;
     stickToBottom.current = true;
     setShowScrollButton(false);
-    followBottom();
+    // Instant scroll to bottom
+    el.scrollTop = el.scrollHeight;
   };
 
   // Hide scroll button when user starts scrolling manually
