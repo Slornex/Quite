@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
 import {
   ArrowUp,
+  ArrowDown,
   Bot,
   AlertCircle,
   PanelLeft,
@@ -170,6 +171,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const stickToBottom = useRef<boolean>(true);
   const scrollRaf = useRef<number | null>(null);
   const conversationKeyRef = useRef<string>('');
+  const [showScrollButton, setShowScrollButton] = useState(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -262,7 +264,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         scrollRaf.current = null;
         return;
       }
-      el.scrollTop += delta * 0.3;
+      // Faster easing for smoother, more responsive auto-scroll
+      el.scrollTop += delta * 0.5;
       scrollRaf.current = requestAnimationFrame(step);
     };
     scrollRaf.current = requestAnimationFrame(step);
@@ -290,7 +293,29 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setMsgMenu(null);
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottom.current = distanceFromBottom < 80;
+    // Show scroll-to-bottom button when user scrolls up significantly
+    setShowScrollButton(distanceFromBottom > 200);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottom.current = true;
+    setShowScrollButton(false);
+    followBottom();
+  };
+
+  // Hide scroll button when user starts scrolling manually
+  const handleWheel = () => {
+    stopAutoScroll();
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottom.current = distanceFromBottom < 80;
+    // Don't show button if user is actively scrolling (they're already navigating)
+    setShowScrollButton(distanceFromBottom > 200 && !stickToBottom.current);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -406,8 +431,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           ref={scrollRef}
           data-chat-scroll
           onScroll={handleScroll}
-          onWheel={stopAutoScroll}
-          onTouchStart={stopAutoScroll}
+          onWheel={handleWheel}
+          onTouchStart={handleWheel}
           className="flex-1 overflow-y-auto px-6 py-6"
         >
           <div className="w-full max-w-3xl mx-auto space-y-7">
@@ -651,6 +676,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             )}
           </div>
         </div>
+
+        {/* Scroll to bottom button */}
+        {showScrollButton && (
+          <button
+            onClick={scrollToBottom}
+            className="fixed bottom-24 right-6 z-40 p-2.5 rounded-full bg-th-surface border border-th-border shadow-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-all duration-200 cursor-pointer"
+            title="Scroll to bottom"
+          >
+            <ArrowDown className="w-4 h-4" />
+          </button>
+        )}
 
         {/* Bottom Typing Area: input card with a connected curved shelf
             holding the model/role pickers underneath. */}
