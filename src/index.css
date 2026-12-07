@@ -1,6 +1,15 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Bundled variable fonts (fontsource) — powers the font picker. */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/roboto-flex';
+@import '@fontsource-variable/open-sans';
+@import '@fontsource-variable/nunito';
+@import '@fontsource-variable/quicksand';
+@import '@fontsource-variable/space-grotesk';
+@import '@fontsource-variable/jetbrains-mono';
+
 /* ========================================================================== */
 /* Semantic Design Tokens (Tailwind v4 @theme inline)                         */
 /* ========================================================================== */

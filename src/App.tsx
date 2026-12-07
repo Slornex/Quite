@@ -1401,6 +1401,7 @@ export default function App() {
       <SettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
+        compact={isCompact}
         settings={settings}
         onSave={handleSaveSettings}
         onNotify={(msg) => addToast('success', msg)}

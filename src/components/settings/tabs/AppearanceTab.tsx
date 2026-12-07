@@ -1,7 +1,8 @@
-import React from 'react';
-import { Check, Moon, Sun, MonitorSmartphone, Type, Contrast } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast } from 'lucide-react';
 import { FontId, ThemeId, ThemeMode } from '../../../types';
 import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
+import { useDismissable } from '../../../hooks/useToasts';
 
 interface AppearanceTabProps {
   theme?: ThemeId;
@@ -33,6 +34,17 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   // Every theme has a dark and a light variant — previews show the variant
   // that the current mode setting resolves to.
   const effectiveMode = resolveVariantMode(themeMode);
+
+  // Font picker dropdown state
+  const [fontOpen, setFontOpen] = useState(false);
+  const [fontQuery, setFontQuery] = useState('');
+  const fontRef = useDismissable(fontOpen, () => setFontOpen(false));
+  const activeFont = FONTS.find((f) => f.id === fontFamily) ?? FONTS[0];
+  const filteredFonts = useMemo(() => {
+    const q = fontQuery.trim().toLowerCase();
+    if (!q) return FONTS;
+    return FONTS.filter((f) => f.name.toLowerCase().includes(q));
+  }, [fontQuery]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -83,25 +95,72 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
           <Type className="w-3 h-3" />
           Font
         </label>
-        <div className="flex gap-1.5 p-1 bg-th-panel border border-th-border rounded-xl w-fit">
-          {FONTS.map((f) => {
-            const active = fontFamily === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => onFontSelect(f.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                  active
-                    ? 'bg-th-surface text-th-text shadow-sm border border-th-border-strong'
-                    : 'text-th-muted hover:text-th-text border border-transparent'
-                }`}
-                style={{ fontFamily: f.stack }}
-              >
-                {f.name}
-              </button>
-            );
-          })}
+        <div className="relative w-fit" ref={fontRef}>
+          <button
+            type="button"
+            onClick={() => {
+              setFontOpen((v) => !v);
+              setFontQuery('');
+            }}
+            className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-th-border bg-th-panel hover:border-th-border-strong transition-colors cursor-pointer"
+          >
+            <span className="text-sm text-th-text" style={{ fontFamily: activeFont.stack }}>
+              {activeFont.name}
+            </span>
+            <span className="text-[10px] text-th-faint font-mono">Aa</span>
+            <ChevronDown className={`w-3.5 h-3.5 text-th-muted transition-transform ${fontOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {fontOpen && (
+            <div className="absolute left-0 top-full mt-2 w-64 rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150">
+              <div className="p-2 border-b border-th-border">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-th-faint pointer-events-none" />
+                  <input
+                    autoFocus
+                    value={fontQuery}
+                    onChange={(e) => setFontQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setFontOpen(false);
+                      }
+                    }}
+                    placeholder="Search fonts..."
+                    className="w-full bg-th-input text-th-text placeholder:text-th-faint text-xs rounded-lg pl-8 pr-2.5 py-1.5 focus:outline-none border border-th-border focus:border-th-border-strong"
+                  />
+                </div>
+              </div>
+              <div className="max-h-56 overflow-y-auto py-1">
+                {filteredFonts.length === 0 ? (
+                  <div className="px-3 py-3 text-center text-xs text-th-muted">No fonts found</div>
+                ) : (
+                  filteredFonts.map((f) => {
+                    const active = fontFamily === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          onFontSelect(f.id);
+                          setFontOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
+                          active
+                            ? 'text-th-text bg-th-surface font-medium'
+                            : 'text-th-muted hover:text-th-text hover:bg-th-surface/60'
+                        }`}
+                        style={{ fontFamily: f.stack }}
+                      >
+                        <span className="truncate">{f.name}</span>
+                        {active && <Check className="w-3.5 h-3.5 shrink-0 text-emerald-500" strokeWidth={3} />}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

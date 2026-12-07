@@ -1,7 +1,7 @@
 import { DatabaseSchema, AppSettings, CompressionSettings, CompressionStyle, Conversation } from '../types';
 import { sessionKeys } from './keyStore';
 import { defaultShortcuts } from './shortcuts';
-import { normalizeThemeId } from './themes';
+import { normalizeThemeId, isFontId } from './themes';
 import { migrateConversation } from './branches';
 
 const STORAGE_KEY = 'quite_offline_backup';
@@ -132,10 +132,7 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
       settings.themeMode === 'dark' || settings.themeMode === 'light'
         ? settings.themeMode
         : 'auto',
-    fontFamily:
-      settings.fontFamily === 'serif' || settings.fontFamily === 'mono'
-        ? settings.fontFamily
-        : 'default',
+    fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
     highContrastText: Boolean(settings.highContrastText),
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },

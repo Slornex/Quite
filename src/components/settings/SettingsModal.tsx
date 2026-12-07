@@ -23,9 +23,20 @@ const SLORNEX_DP_URL = 'https://github.com/slornex.png';
 
 type SettingsTab = 'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'about';
 
+const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ReactNode; section: 'ai' | 'app' | 'bottom' }[] = [
+  { id: 'endpoints', label: 'Providers', icon: <Globe className="w-4 h-4" />, section: 'ai' },
+  { id: 'system', label: 'System Role', icon: <Cpu className="w-4 h-4" />, section: 'ai' },
+  { id: 'compression', label: 'Compression', icon: <Minimize2 className="w-4 h-4" />, section: 'ai' },
+  { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" />, section: 'app' },
+  { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="w-4 h-4" />, section: 'app' },
+  { id: 'about', label: 'About', icon: <Info className="w-4 h-4" />, section: 'bottom' },
+];
+
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Narrow windows get a horizontal tab bar instead of the side rail. */
+  compact?: boolean;
   settings: AppSettings;
   onSave: (newSettings: AppSettings) => void;
   /** Transient confirmation messages (e.g. "Provider saved."). */
@@ -40,6 +51,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
+  compact = false,
   settings,
   onSave,
   onNotify,
@@ -492,13 +504,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         : 'text-th-muted hover:text-th-text hover:bg-th-surface'
     }`;
 
+  const compactTabClass = (tab: SettingsTab) =>
+    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+      currentTab === tab
+        ? 'bg-th-surface text-th-text shadow-sm'
+        : 'text-th-muted hover:text-th-text hover:bg-th-surface'
+    }`;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={requestClose}
     >
       <div
-        className="bg-th-panel border border-th-border w-[min(920px,92vw)] h-[min(700px,90vh)] min-h-[480px] min-w-[min(560px,92vw)] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className={`bg-th-panel border border-th-border rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          compact
+            ? 'w-[96vw] h-[94vh]'
+            : 'w-[min(920px,92vw)] h-[min(700px,90vh)] min-h-[480px] min-w-[min(560px,92vw)]'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -517,8 +540,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Content body with Tabs */}
-        <div className="flex flex-1 overflow-hidden">
-          {/* Left Navigation */}
+        <div className={`flex flex-1 overflow-hidden ${compact ? 'flex-col' : ''}`}>
+          {/* Compact: horizontal tab bar */}
+          {compact && (
+            <div className="bg-th-sidebar border-b border-th-border-subtle px-2 py-1.5 flex items-center gap-1 overflow-x-auto shrink-0">
+              {SETTINGS_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setCurrentTab(t.id)}
+                  className={compactTabClass(t.id)}
+                >
+                  {t.icon}
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Left Navigation (desktop) */}
+          {!compact && (
           <div className="w-52 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1">
             <p className="px-3 pt-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-th-faint">
               AI
@@ -551,6 +591,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               About
             </button>
           </div>
+          )}
 
           {/* Right Tab Content — the provider editor replaces the list
               inline (master-detail) instead of stacking a second modal. */}

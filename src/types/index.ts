@@ -100,7 +100,16 @@ export type ThemeId =
 /** auto = follow the OS; dark/light = pinned scheme. */
 export type ThemeMode = 'auto' | 'dark' | 'light';
 
-export type FontId = 'default' | 'serif' | 'mono';
+export type FontId =
+  | 'default'
+  | 'inter'
+  | 'roboto'
+  | 'open-sans'
+  | 'nunito'
+  | 'quicksand'
+  | 'space-grotesk'
+  | 'serif'
+  | 'mono';
 
 export interface AppSettings {
   endpoints: EndpointConfig[];

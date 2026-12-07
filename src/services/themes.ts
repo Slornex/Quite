@@ -418,16 +418,50 @@ export const FONTS: { id: FontId; name: string; stack: string }[] = [
     stack: "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
   },
   {
+    id: 'inter',
+    name: 'Inter',
+    stack: "'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: 'roboto',
+    name: 'Roboto',
+    stack: "'Roboto Flex Variable', Roboto, ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: 'open-sans',
+    name: 'Open Sans',
+    stack: "'Open Sans Variable', 'Open Sans', ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: 'nunito',
+    name: 'Nunito',
+    stack: "'Nunito Variable', Nunito, ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: 'quicksand',
+    name: 'Quicksand',
+    stack: "'Quicksand Variable', Quicksand, ui-sans-serif, system-ui, sans-serif",
+  },
+  {
+    id: 'space-grotesk',
+    name: 'Space Grotesk',
+    stack: "'Space Grotesk Variable', 'Space Grotesk', ui-sans-serif, sans-serif",
+  },
+  {
     id: 'serif',
     name: 'Serif',
     stack: "Georgia, 'Times New Roman', 'Iowan Old Style', serif",
   },
   {
     id: 'mono',
-    name: 'Mono',
-    stack: "ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace",
+    name: 'JetBrains Mono',
+    stack: "'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace",
   },
 ];
+
+export function isFontId(value: unknown): value is FontId {
+  return FONTS.some((f) => f.id === value);
+}
 
 export function isThemeId(value: unknown): value is ThemeId {
   return THEMES.some((t) => t.id === value);
