@@ -265,7 +265,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         return;
       }
       // Faster easing for smoother, more responsive auto-scroll
-      el.scrollTop += delta * 0.5;
+      el.scrollTop += delta * 0.8;
       scrollRaf.current = requestAnimationFrame(step);
     };
     scrollRaf.current = requestAnimationFrame(step);
