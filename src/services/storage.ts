@@ -86,7 +86,7 @@ Your goal: be someone people enjoy talking to, because you are helpful, honest, 
   theme: 'obsidian',
   themeMode: 'auto',
   fontFamily: 'default',
-  highContrastText: false,
+  highContrastText: true,
   shortcuts: defaultShortcuts,
   compression: defaultCompressionSettings,
 };
@@ -133,7 +133,7 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
         ? settings.themeMode
         : 'auto',
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
-    highContrastText: Boolean(settings.highContrastText),
+    highContrastText: settings.highContrastText ?? true,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   };

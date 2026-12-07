@@ -76,6 +76,28 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const [exportFormat, setExportFormat] = useState<'json' | 'md'>('json');
   const [exporting, setExporting] = useState(false);
   const exportRef = useDismissable(exportOpen, () => setExportOpen(false));
+
+  // Manual node dragging: offsets are committed per node id so a dragged
+  // subtree stays put; the live drag delta lives in dragNode until release.
+  const [nodeOffsets, setNodeOffsets] = useState<
+    Map<string, { dx: number; dy: number }>
+  >(new Map());
+  const [dragNode, setDragNode] = useState<{
+    id: string;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const dragRef = useRef<{
+    id: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   // Node/edge glide transitions only arm after the first layout paints, so
   // opening the map doesn't animate every node in from the origin.
   const [layoutSettled, setLayoutSettled] = useState(false);
@@ -102,6 +124,51 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   );
 
   const layout = useMemo(() => layoutTree(messages), [messages]);
+
+  // Ids of the dragged node plus every descendant — the "branch" that moves
+  // as a unit so edges stay attached.
+  const dragId = dragNode?.id ?? null;
+  const dragSubtreeIds = useMemo(() => {
+    if (!dragId) return null;
+    const byId = new Map(messages.map((m) => [m.id, m]));
+    const ids = new Set<string>([dragId]);
+    for (const m of messages) {
+      if (ids.has(m.id)) continue;
+      let cur = m.parentId ? byId.get(m.parentId) : undefined;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur.id)) {
+        if (cur.id === dragId) {
+          ids.add(m.id);
+          break;
+        }
+        seen.add(cur.id);
+        cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+      }
+    }
+    return ids;
+  }, [dragId, messages]);
+
+  // Reset manual positions when the tree structure changes or map reopens.
+  const structureKey = useMemo(
+    () => messages.map((m) => `${m.id}:${m.parentId ?? ''}`).join('|'),
+    [messages]
+  );
+  useEffect(() => {
+    setNodeOffsets(new Map());
+    setDragNode(null);
+    dragRef.current = null;
+  }, [structureKey, isOpen]);
+
+  /** Committed offset + live drag delta for a node id. */
+  const offsetFor = (id: string) => {
+    const committed = nodeOffsets.get(id);
+    const live =
+      dragNode && dragSubtreeIds?.has(id) ? dragNode : null;
+    return {
+      dx: (committed?.dx ?? 0) + (live?.dx ?? 0),
+      dy: (committed?.dy ?? 0) + (live?.dy ?? 0),
+    };
+  };
 
   const forkIds = useMemo(() => {
     const counts = new Map<string, number>();
@@ -512,7 +579,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           ) : (
             <svg
               className="w-full h-full select-none"
-              style={{ cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none' }}
+              style={{ cursor: dragging || dragNode?.moved ? 'grabbing' : 'grab', touchAction: 'none' }}
               onPointerDown={onPanDown}
               onPointerMove={onPanMove}
               onPointerUp={onPanUp}
@@ -532,10 +599,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const active =
                     activePathIds.has(edge.parentId) &&
                     activePathIds.has(edge.childId);
-                  const dy = edge.y2 - edge.y1;
-                  const cp1y = edge.y1 + dy * 0.35;
-                  const cp2y = edge.y2 - dy * 0.35;
-                  const d = `M ${edge.x1} ${edge.y1 + 9} C ${edge.x1} ${cp1y}, ${edge.x2} ${cp2y}, ${edge.x2} ${edge.y2 - 9}`;
+                  // Endpoints follow any committed/live node offsets so
+                  // connectors stay attached while branches are dragged.
+                  const pOff = offsetFor(edge.parentId);
+                  const cOff = offsetFor(edge.childId);
+                  const x1 = edge.x1 + pOff.dx;
+                  const y1 = edge.y1 + pOff.dy;
+                  const x2 = edge.x2 + cOff.dx;
+                  const y2 = edge.y2 + cOff.dy;
+                  const dy = y2 - y1;
+                  const cp1y = y1 + dy * 0.35;
+                  const cp2y = y2 - dy * 0.35;
+                  const d = `M ${x1} ${y1 + 9} C ${x1} ${cp1y}, ${x2} ${cp2y}, ${x2} ${y2 - 9}`;
                   return (
                     <path
                       key={edge.id}
@@ -564,35 +639,95 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   const isFork = forkIds.has(node.message.id);
                   const isCompressed = isCompressionCheckpoint(node.message);
                   const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
+                  const nodeOff = offsetFor(node.message.id);
+                  const liveDragging = Boolean(
+                    dragNode?.moved && dragSubtreeIds?.has(node.message.id)
+                  );
 
                   return (
                     <g
                       key={node.message.id}
                       // CSS transform (not the attribute) so positions glide
                       // smoothly when the layout reflows — e.g. a new reply
-                      // pushes sibling branches apart.
+                      // pushes sibling branches apart. Manual drag offsets are
+                      // added on top; live drags disable the transition so the
+                      // node tracks the pointer 1:1.
                       style={{
-                        transform: `translate(${node.x}px, ${node.y}px)`,
-                        transition: layoutSettled
-                          ? 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)'
-                          : 'none',
+                        transform: `translate(${node.x + nodeOff.dx}px, ${node.y + nodeOff.dy}px)`,
+                        transition:
+                          liveDragging || !layoutSettled
+                            ? 'none'
+                            : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
                       }}
-                      className="cursor-pointer"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => setSelectedId(node.message.id)}
+                      className={liveDragging ? 'cursor-grabbing' : 'cursor-pointer'}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        suppressClickRef.current = false;
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                        dragRef.current = {
+                          id: node.message.id,
+                          pointerId: e.pointerId,
+                          startX: e.clientX,
+                          startY: e.clientY,
+                          dx: 0,
+                          dy: 0,
+                          moved: false,
+                        };
+                      }}
+                      onPointerMove={(e) => {
+                        setHovered((h) =>
+                          h && h.id === node.message.id
+                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
+                            : h
+                        );
+                        const d = dragRef.current;
+                        if (!d || d.id !== node.message.id || e.pointerId !== d.pointerId) return;
+                        const dx = (e.clientX - d.startX) / view.k;
+                        const dy = (e.clientY - d.startY) / view.k;
+                        const moved =
+                          d.moved ||
+                          Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 3;
+                        dragRef.current = { ...d, dx, dy, moved };
+                        setDragNode({ id: d.id, dx, dy, moved });
+                      }}
+                      onPointerUp={(e) => {
+                        const d = dragRef.current;
+                        if (!d || e.pointerId !== d.pointerId) return;
+                        dragRef.current = null;
+                        if (d.moved) {
+                          // Commit the live delta into permanent offsets for
+                          // every node in the dragged subtree.
+                          suppressClickRef.current = true;
+                          const live = { dx: d.dx, dy: d.dy };
+                          const ids = dragSubtreeIds ?? new Set([d.id]);
+                          setNodeOffsets((prev) => {
+                            const next = new Map(prev);
+                            for (const id of ids) {
+                              const o = next.get(id) ?? { dx: 0, dy: 0 };
+                              next.set(id, { dx: o.dx + live.dx, dy: o.dy + live.dy });
+                            }
+                            return next;
+                          });
+                        }
+                        setDragNode(null);
+                      }}
+                      onPointerCancel={() => {
+                        dragRef.current = null;
+                        setDragNode(null);
+                      }}
+                      onClick={() => {
+                        if (suppressClickRef.current) {
+                          suppressClickRef.current = false;
+                          return;
+                        }
+                        setSelectedId(node.message.id);
+                      }}
                       onPointerEnter={(e) =>
                         setHovered({
                           id: node.message.id,
                           clientX: e.clientX,
                           clientY: e.clientY,
                         })
-                      }
-                      onPointerMove={(e) =>
-                        setHovered((h) =>
-                          h && h.id === node.message.id
-                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
-                            : h
-                        )
                       }
                       onPointerLeave={() => setHovered(null)}
                     >
@@ -818,7 +953,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             </>
           ) : (
             <p className="text-[11px] text-th-faint">
-              Hover a dot to read its message · scroll to zoom · drag to pan
+              Hover a dot to read its message · drag a dot to move its branch · scroll to zoom · drag canvas to pan
             </p>
           )}
         </div>

@@ -134,28 +134,39 @@
   scrollbar-color: var(--th-scroll) transparent;
 }
 
+/* Thin, theme-colored scrollbars everywhere (Chromium/WebKit + Firefox). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--th-scroll) transparent;
+}
+
 ::selection {
   background: var(--th-selection);
 }
 
-@supports not (scrollbar-color: auto) {
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
+::-webkit-scrollbar-track {
+  background: transparent;
+}
 
-  ::-webkit-scrollbar-thumb {
-    background: var(--th-scroll);
-    border-radius: 9999px;
-  }
+::-webkit-scrollbar-thumb {
+  background: var(--th-scroll);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--th-scroll-hover);
-  }
+::-webkit-scrollbar-thumb:hover {
+  background: var(--th-scroll-hover);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .drag-region {
