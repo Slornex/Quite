@@ -176,7 +176,7 @@ QUALITY BAR
   ],
   defaultSystemRoleId: 'sys-1',
   theme: 'obsidian',
-  themeMode: 'auto',
+  themeMode: 'dark',
   fontFamily: 'default',
   highContrastText: true,
   smoothCursor: true,
@@ -242,7 +242,7 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
     themeMode:
       settings.themeMode === 'dark' || settings.themeMode === 'light'
         ? settings.themeMode
-        : 'auto',
+        : 'dark',
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
     highContrastText: settings.highContrastText ?? true,
     smoothCursor: settings.smoothCursor ?? true,
