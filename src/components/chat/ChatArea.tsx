@@ -2,7 +2,6 @@ import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 're
 import {
   ArrowUp,
   ArrowDown,
-  Bot,
   AlertCircle,
   PanelLeft,
   Copy,
@@ -457,10 +456,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
-                  <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-th-accent/20 to-th-accent/5 border border-th-accent/20 flex items-center justify-center shadow-lg">
-                    <Bot className="w-10 h-10 text-th-accent" />
+                  <div className="w-20 h-20 rounded-3xl bg-th-surface flex items-center justify-center shadow-lg shadow-black/20">
+                    <img src="/logo.svg" alt="Quite" className="w-12 h-12" />
                   </div>
-                  <div className="absolute -inset-2 rounded-3xl bg-th-accent/10 blur-xl -z-10" />
                 </div>
                 <h2 className="text-2xl font-bold text-th-text mb-2">Welcome to Quite</h2>
                 <p className="text-sm text-th-text-2 max-w-md mb-6">
