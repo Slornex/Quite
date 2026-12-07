@@ -666,7 +666,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onChange={(e) => onInputChange(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Message Quite..."
-                className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
+                className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-3 pl-4 pr-12 resize-none focus:outline-none max-h-48"
               />
 
               <div className="absolute right-2.5 bottom-2.5">
@@ -695,9 +695,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           </div>
 
-          {/* Picker pill tucked under the input card — narrower than the
-              card but visually connected via the overlap. */}
-          <div className="relative z-10 -mt-3 ml-3 w-fit max-w-[calc(100%-3rem)] flex items-center gap-1 rounded-2xl border border-th-border bg-th-surface/95 backdrop-blur px-2 py-1 shadow-md">
+          {/* Picker pill below the input card — simple flat styling. */}
+          <div className="relative z-10 mt-1 w-fit max-w-[calc(100%-3rem)] flex items-center gap-1 rounded-xl border border-th-border bg-th-panel px-2 py-1">
             <ModelSelector
               groups={groups || []}
               value={model || ''}

@@ -226,8 +226,7 @@ export const TextCaret: React.FC = () => {
         width: 2,
         marginLeft: -1,
         borderRadius: 1,
-        backgroundColor: 'var(--th-accent)',
-        boxShadow: '0 0 6px color-mix(in srgb, var(--th-accent) 55%, transparent)',
+        backgroundColor: 'currentColor',
         transformOrigin: '50% 50%',
         willChange: 'transform',
       }}
