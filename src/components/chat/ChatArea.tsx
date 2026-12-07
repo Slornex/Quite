@@ -695,8 +695,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             </div>
           </div>
 
-          {/* Picker pill below the input card — simple flat styling. */}
-          <div className="relative z-10 mt-1 w-fit max-w-[calc(100%-3rem)] flex items-center gap-1 rounded-xl border border-th-border bg-th-panel px-2 py-1">
+          {/* Picker pill directly below the input card, connected at the top edge
+              and slightly narrower than the card. */}
+          <div className="relative z-10 mt-1 mx-auto w-[calc(100%-1rem)] max-w-[calc(100%-1rem)] flex items-center gap-1 rounded-b-3xl border border-t-0 border-th-border bg-th-panel px-2 py-1">
             <ModelSelector
               groups={groups || []}
               value={model || ''}

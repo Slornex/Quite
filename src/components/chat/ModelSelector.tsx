@@ -40,6 +40,12 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const totalModels = groups.reduce((sum, g) => sum + g.models.length, 0);
   const hasModels = totalModels > 0;
 
+  // Find the nickname for the current value (if any)
+  const currentModel = groups
+    .flatMap((g) => g.models)
+    .find((m) => m.id === value);
+  const displayValue = currentModel?.nickname || value || 'Select model';
+
   return (
     <div className="relative" ref={rootRef}>
       <button
@@ -59,7 +65,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
         {hasModels ? (
           <>
             <span className="truncate font-mono">
-              {value || 'Select model'}
+              {displayValue}
             </span>
             <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
           </>

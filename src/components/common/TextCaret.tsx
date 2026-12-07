@@ -185,16 +185,17 @@ export const TextCaret: React.FC = () => {
             const speed = dt > 0 ? dist / dt : 0;
             current.current = { x: nx, y: ny, h: tgt.h };
             // Jelly: stretch vertically with speed, ease back when slow.
-            const targetStretch = Math.min(speed / 1300, 1.1);
-            const ks = 1 - Math.exp(-dt * (targetStretch > stretch.current ? 42 : 14));
+            const targetStretch = Math.min(speed / 900, 1.6);
+            const ks = 1 - Math.exp(-dt * (targetStretch > stretch.current ? 50 : 18));
             stretch.current += (targetStretch - stretch.current) * ks;
           }
           const c = current.current!;
           const s = 1 + stretch.current;
-          const sx = 1 + stretch.current * 0.3;
+          const sx = 1 + stretch.current * 0.4;
           el.style.opacity = '1';
           el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleX(${sx.toFixed(3)}) scaleY(${s.toFixed(3)})`;
-          el.style.height = `${c.h}px`;
+          // Decrease base height: use 70% of line-height
+          el.style.height = `${c.h * 0.7}px`;
         } else {
           current.current = null;
           stretch.current = 0;
