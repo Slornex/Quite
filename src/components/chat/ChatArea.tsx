@@ -655,7 +655,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {/* Bottom Typing Area: input card with a connected curved shelf
             holding the model/role pickers underneath. */}
         <div className="p-4 bg-th-main">
-          <div className="w-full max-w-3xl mx-auto relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
+          <div className="w-full max-w-3xl mx-auto">
+          <div className="relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
             <div className="relative">
               <textarea
                 ref={textareaRef}
@@ -665,7 +666,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 onChange={(e) => onInputChange(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Message Quite..."
-                className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-3 pl-4 pr-12 resize-none focus:outline-none max-h-48"
+                className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
               />
 
               <div className="absolute right-2.5 bottom-2.5">
@@ -692,28 +693,31 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 )}
               </div>
             </div>
+          </div>
 
-            <div className="flex items-center gap-1 px-3 py-2 border-t border-th-border/60 bg-th-main/50 rounded-b-2xl">
-              <ModelSelector
-                groups={groups || []}
-                value={model || ''}
-                onSelect={onSelectModel || (() => {})}
+          {/* Picker pill tucked under the input card — narrower than the
+              card but visually connected via the overlap. */}
+          <div className="relative z-10 -mt-3 ml-3 w-fit max-w-[calc(100%-3rem)] flex items-center gap-1 rounded-2xl border border-th-border bg-th-surface/95 backdrop-blur px-2 py-1 shadow-md">
+            <ModelSelector
+              groups={groups || []}
+              value={model || ''}
+              onSelect={onSelectModel || (() => {})}
+              disabled={isLoading}
+              open={modelMenuOpen}
+              onOpenChange={onModelMenuOpenChange || (() => {})}
+              onAddProvider={onAddProvider}
+            />
+            {messages.length === 0 && (
+              <SystemRoleSelector
+                roles={systemRoles}
+                value={activeSystemRoleId}
+                onSelect={onSelectSystemRole || (() => {})}
                 disabled={isLoading}
-                open={modelMenuOpen}
-                onOpenChange={onModelMenuOpenChange || (() => {})}
-                onAddProvider={onAddProvider}
+                open={systemRoleMenuOpen}
+                onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
               />
-              {messages.length === 0 && (
-                <SystemRoleSelector
-                  roles={systemRoles}
-                  value={activeSystemRoleId}
-                  onSelect={onSelectSystemRole || (() => {})}
-                  disabled={isLoading}
-                  open={systemRoleMenuOpen}
-                  onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
-                />
-              )}
-            </div>
+            )}
+          </div>
           </div>
         </div>
       </div>

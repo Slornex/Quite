@@ -178,21 +178,22 @@ export const TextCaret: React.FC = () => {
             current.current = { ...tgt };
             stretch.current = 0;
           } else {
-            const k = 1 - Math.exp(-dt * 20); // ~50ms settle
+            const k = 1 - Math.exp(-dt * 34); // ~30ms settle — snappy
             const nx = cur.x + (tgt.x - cur.x) * k;
             const ny = cur.y + (tgt.y - cur.y) * k;
             const dist = Math.hypot(nx - cur.x, ny - cur.y);
             const speed = dt > 0 ? dist / dt : 0;
             current.current = { x: nx, y: ny, h: tgt.h };
             // Jelly: stretch vertically with speed, ease back when slow.
-            const targetStretch = Math.min(speed / 1800, 0.85);
-            const ks = 1 - Math.exp(-dt * (targetStretch > stretch.current ? 30 : 10));
+            const targetStretch = Math.min(speed / 1300, 1.1);
+            const ks = 1 - Math.exp(-dt * (targetStretch > stretch.current ? 42 : 14));
             stretch.current += (targetStretch - stretch.current) * ks;
           }
           const c = current.current!;
           const s = 1 + stretch.current;
+          const sx = 1 + stretch.current * 0.3;
           el.style.opacity = '1';
-          el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleY(${s.toFixed(3)})`;
+          el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleX(${sx.toFixed(3)}) scaleY(${s.toFixed(3)})`;
           el.style.height = `${c.h}px`;
         } else {
           current.current = null;
