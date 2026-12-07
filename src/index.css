@@ -178,6 +178,11 @@ html[data-smooth-caret='on'] textarea:focus {
   caret-color: transparent;
 }
 
+/* Smooth mouse-wheel scrolling for all scrollable areas */
+* {
+  scroll-behavior: smooth;
+}
+
 /* Keep the scrollbar gutter reserved so toggling the sidebar never shifts
    the chat horizontally. */
 html {

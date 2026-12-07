@@ -92,6 +92,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [systemRoleDiscardConfirm, setSystemRoleDiscardConfirm] = useState(false);
   const [clearDataModalOpen, setClearDataModalOpen] = useState(false);
 
+  // Scroll the active tab into prominent view in compact mode
+  useEffect(() => {
+    if (!compact) return;
+    const tabBar = document.querySelector('[data-settings-tab-bar]') as HTMLElement;
+    if (!tabBar) return;
+    const activeTab = tabBar.querySelector(`[data-tab="${currentTab}"]`) as HTMLElement;
+    if (activeTab) {
+      // Center the active tab in the visible area
+      const tabBarRect = tabBar.getBoundingClientRect();
+      const tabRect = activeTab.getBoundingClientRect();
+      const scrollLeft = tabBar.scrollLeft;
+      const tabCenter = tabRect.left - tabBarRect.left + scrollLeft + tabRect.width / 2;
+      const barCenter = tabBarRect.width / 2;
+      tabBar.scrollTo({
+        left: tabCenter - barCenter,
+        behavior: 'smooth',
+      });
+    }
+  }, [currentTab, compact]);
+
   const activeSystemRole =
     formData.systemRoles.find((r) => r.id === activeSystemRoleId) ?? null;
   const isBuiltInRole = !!activeSystemRole?.builtin;
@@ -522,7 +542,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     providerDraft.baseUrl.trim().length > 0;
 
   const tabButtonClass = (tab: SettingsTab) =>
-    `flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all text-left ${
+    `flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-200 ease-out text-left ${
       currentTab === tab
         ? 'bg-th-surface text-th-text shadow-sm'
         : 'text-th-muted hover:text-th-text hover:bg-th-surface'
@@ -567,10 +587,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className={`flex flex-1 overflow-hidden ${compact ? 'flex-col' : ''}`}>
           {/* Compact: horizontal tab bar */}
           {compact && (
-            <div className="bg-th-sidebar border-b border-th-border-subtle px-2 pt-1.5 pb-1 flex items-center gap-1 overflow-x-auto scrollbar-slim-x shrink-0">
+            <div
+              data-settings-tab-bar
+              className="bg-th-sidebar border-b border-th-border-subtle px-2 pt-1.5 pb-1 flex items-center gap-1 overflow-x-auto scrollbar-slim-x shrink-0"
+              onWheel={(e) => {
+                // Mouse wheel navigates through tabs (vertical scroll → tab switch)
+                if (e.deltaY !== 0) {
+                  e.preventDefault();
+                  const currentIdx = SETTINGS_TABS.findIndex((t) => t.id === currentTab);
+                  const delta = e.deltaY > 0 ? 1 : -1;
+                  const nextIdx = Math.max(0, Math.min(SETTINGS_TABS.length - 1, currentIdx + delta));
+                  if (nextIdx !== currentIdx) {
+                    setCurrentTab(SETTINGS_TABS[nextIdx].id);
+                  }
+                }
+              }}
+            >
               {SETTINGS_TABS.map((t) => (
                 <button
                   key={t.id}
+                  data-tab={t.id}
                   onClick={() => setCurrentTab(t.id)}
                   className={compactTabClass(t.id)}
                 >
@@ -583,7 +619,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Left Navigation (desktop) */}
           {!compact && (
-          <div className="w-52 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1">
+          <div
+            className="w-52 bg-th-sidebar border-r border-th-border-subtle p-3 flex flex-col gap-1"
+            onWheel={(e) => {
+              // Mouse wheel navigates through tabs
+              if (e.deltaY !== 0) {
+                e.preventDefault();
+                const currentIdx = SETTINGS_TABS.findIndex((t) => t.id === currentTab);
+                const delta = e.deltaY > 0 ? 1 : -1;
+                const nextIdx = Math.max(0, Math.min(SETTINGS_TABS.length - 1, currentIdx + delta));
+                if (nextIdx !== currentIdx) {
+                  setCurrentTab(SETTINGS_TABS[nextIdx].id);
+                }
+              }
+            }}
+          >
             <p className="px-3 pt-1 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-th-faint">
               AI
             </p>
