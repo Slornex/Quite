@@ -1,7 +1,7 @@
 import React from 'react';
 import { Check, Moon, Sun, MonitorSmartphone, Type, Contrast } from 'lucide-react';
 import { FontId, ThemeId, ThemeMode } from '../../../types';
-import { FONTS, THEMES } from '../../../services/themes';
+import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
 
 interface AppearanceTabProps {
   theme?: ThemeId;
@@ -30,9 +30,9 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   onFontSelect,
   onHighContrastToggle,
 }) => {
-  // Which scheme's themes to show: pinned modes filter, auto shows both.
-  const visibleModes: ('dark' | 'light')[] =
-    themeMode === 'auto' ? ['dark', 'light'] : [themeMode];
+  // Every theme has a dark and a light variant — previews show the variant
+  // that the current mode setting resolves to.
+  const effectiveMode = resolveVariantMode(themeMode);
 
   return (
     <div className="flex flex-col gap-6">
@@ -72,8 +72,8 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
           {themeMode === 'auto'
             ? 'Follows your operating system light/dark setting.'
             : themeMode === 'dark'
-              ? 'Always use a dark theme.'
-              : 'Always use a light theme.'}
+              ? 'Always use the dark variant of your theme.'
+              : 'Always use the light variant of your theme.'}
         </p>
       </div>
 
@@ -133,20 +133,20 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
         </button>
       </div>
 
-      {/* Theme picker */}
-      {visibleModes.map((mode) => (
-        <div key={mode} className="flex flex-col gap-2.5">
-          <label className="flex items-center gap-1.5 text-[10px] text-th-faint font-medium uppercase tracking-wider">
-            {mode === 'dark' ? (
-              <Moon className="w-3 h-3" />
-            ) : (
-              <Sun className="w-3 h-3" />
-            )}
-            {mode === 'dark' ? 'Dark Themes' : 'Light Themes'}
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            {THEMES.filter((t) => t.mode === mode).map((t) => {
-              const active = (theme || 'dark') === t.id;
+      {/* Theme picker — each theme has dark + light variants picked by mode */}
+      <div className="flex flex-col gap-2.5">
+        <label className="flex items-center gap-1.5 text-[10px] text-th-faint font-medium uppercase tracking-wider">
+          {effectiveMode === 'dark' ? (
+            <Moon className="w-3 h-3" />
+          ) : (
+            <Sun className="w-3 h-3" />
+          )}
+          Themes
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          {THEMES.map((t) => {
+            const preview = themePreview(t, effectiveMode);
+            const active = (theme || 'obsidian') === t.id;
               return (
                 <button
                   key={t.id}
@@ -161,34 +161,34 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                   {/* Mini chat UI preview */}
                   <div
                     className="w-full h-20 rounded-t-[11px] overflow-hidden border-b border-black/20 relative"
-                    style={{ backgroundColor: t.preview.bg }}
+                    style={{ backgroundColor: preview.bg }}
                   >
                     {/* Fake titlebar */}
                     <div
                       className="h-3.5 w-full flex items-center gap-1 px-1.5"
-                      style={{ backgroundColor: t.preview.sidebar }}
+                      style={{ backgroundColor: preview.sidebar }}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.preview.accent, opacity: 0.8 }} />
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.preview.surface }} />
-                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: t.preview.surface }} />
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: preview.accent, opacity: 0.8 }} />
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: preview.surface }} />
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: preview.surface }} />
                     </div>
                     <div className="flex h-[calc(100%-0.875rem)]">
                       {/* Sidebar */}
                       <div
                         className="w-1/4 h-full p-1.5 flex flex-col gap-1 border-r border-black/10"
-                        style={{ backgroundColor: t.preview.sidebar }}
+                        style={{ backgroundColor: preview.sidebar }}
                       >
                         <span
                           className="w-full h-1 rounded-full opacity-70"
-                          style={{ backgroundColor: t.preview.accent }}
+                          style={{ backgroundColor: preview.accent }}
                         />
                         <span
                           className="w-3/4 h-1 rounded-full opacity-35"
-                          style={{ backgroundColor: t.preview.surface }}
+                          style={{ backgroundColor: preview.surface }}
                         />
                         <span
                           className="w-2/3 h-1 rounded-full opacity-25"
-                          style={{ backgroundColor: t.preview.surface }}
+                          style={{ backgroundColor: preview.surface }}
                         />
                       </div>
                       {/* Chat area */}
@@ -196,17 +196,17 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                         <div className="flex justify-end">
                           <span
                             className="w-9 h-2 rounded-md"
-                            style={{ backgroundColor: t.preview.userBubble }}
+                            style={{ backgroundColor: preview.userBubble }}
                           />
                         </div>
                         <div className="flex items-center gap-1">
                           <span
                             className="w-10 h-2 rounded-md"
-                            style={{ backgroundColor: t.preview.surface }}
+                            style={{ backgroundColor: preview.surface }}
                           />
                           <span
                             className="w-1.5 h-1.5 rounded-full ml-auto"
-                            style={{ backgroundColor: t.preview.accent }}
+                            style={{ backgroundColor: preview.accent }}
                           />
                         </div>
                       </div>
@@ -228,9 +228,8 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                 </button>
               );
             })}
-          </div>
         </div>
-      ))}
+      </div>
     </div>
   );
 };

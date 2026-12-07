@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Conversation, AppSettings, AppUpdateState, ChatMessage, EndpointConfig, ModelGroup } from './types';
-import { loadDatabase, saveDatabase, defaultSettings, defaultCompressionSettings } from './services/storage';
+import { loadDatabase, loadSettings, saveConversations, saveSettings, defaultSettings, defaultCompressionSettings } from './services/storage';
 import { sendChatMessage, generateChatTitle, compressConversationMessages } from './services/ai';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
-import { applyTheme, applyUiPreferences, resolveThemeId } from './services/themes';
+import { applyTheme, applyUiPreferences } from './services/themes';
 import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
 import {
   compareVersions,
@@ -80,7 +80,7 @@ export default function App() {
 
   // Apply active theme to <html> and native window titlebar
   useEffect(() => {
-    applyTheme(resolveThemeId(settings.theme, settings.themeMode), settings.themeMode);
+    applyTheme(settings.theme, settings.themeMode);
     applyUiPreferences(settings);
   }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText]);
 
@@ -96,7 +96,7 @@ export default function App() {
   useEffect(() => {
     if (settings.themeMode !== 'auto') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => applyTheme(resolveThemeId(settings.theme, 'auto'), 'auto');
+    const onChange = () => applyTheme(settings.theme, 'auto');
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, [settings.themeMode, settings.theme]);
@@ -289,7 +289,10 @@ export default function App() {
     async function init() {
       const db = await loadDatabase();
       setConversations(db.conversations || []);
-      setSettings(db.settings || defaultSettings);
+      // Settings live in settings.json; the db-embedded copy is only a
+      // migration fallback for installs upgrading from older versions.
+      const loadedSettings = await loadSettings(db.settings);
+      setSettings(loadedSettings);
       if (db.conversations && db.conversations.length > 0) {
         setActiveId(db.conversations[0].id);
       }
@@ -297,12 +300,10 @@ export default function App() {
     init();
   }, []);
 
-  // Save changes to database whenever conversations or settings change
+  // Save changes: conversations -> quite_db.json, settings -> settings.json.
   const persistState = (newConvs: Conversation[], newSettings: AppSettings) => {
-    saveDatabase({
-      conversations: newConvs,
-      settings: newSettings,
-    });
+    void saveConversations(newConvs);
+    void saveSettings(newSettings);
   };
 
   // Live persistence: streamed deltas arrive many times per second, so we

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { defaultSettings, saveDatabase } from '../../services/storage';
+import { defaultSettings, saveConversations, saveSettings } from '../../services/storage';
 
 interface ClearDataDialogProps {
   onClose: () => void;
@@ -13,10 +13,8 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
   const handleConfirm = async () => {
     try {
       localStorage.clear();
-      await saveDatabase({
-        conversations: [],
-        settings: defaultSettings,
-      });
+      await saveConversations([]);
+      await saveSettings(defaultSettings);
     } finally {
       window.location.reload();
     }

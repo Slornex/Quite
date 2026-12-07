@@ -35,11 +35,11 @@
 }
 
 /* ========================================================================== */
-/* Default Theme (Obsidian / Dark) + Browser UI Theming                       */
+/* Fallback Palette (Obsidian dark) — real themes are applied inline by       */
+/* applyTheme(); this only covers the pre-JS / no-JS frame.                   */
 /* ========================================================================== */
 
-:root,
-:root[data-theme='dark'] {
+:root {
   color-scheme: dark;
   --th-main: #1c1c1e;
   --th-sidebar: #141416;
@@ -68,8 +68,6 @@
   --th-scroll-hover: #52525b;
   --th-shimmer-base: #71717a;
   --th-shimmer-peak: #f4f4f5;
-
-  /* Code & Syntax Tokens */
   --th-code-bg: #121214;
   --th-code-header: #1a1a1d;
   --th-code-inline-bg: #232328;
@@ -85,190 +83,6 @@
   --syn-prop: #7dd3fc;
   --syn-punct: #a1a1aa;
   --syn-plain: #e4e4e7;
-}
-
-:root[data-theme='graphite'] {
-  color-scheme: dark;
-  --th-main: #15171d;
-  --th-sidebar: #0f1116;
-  --th-panel: #1a1d26;
-  --th-surface: #232935;
-  --th-elevated: #2e3647;
-  --th-input: #1c212c;
-  --th-user: #2e3f5c;
-  --th-user-hover: #3a4f75;
-  --th-user-text: #eef2fa;
-  --th-border-subtle: #242c3a;
-  --th-border: #2f3a4f;
-  --th-border-strong: #45536e;
-  --th-text-primary: #eef1f7;
-  --th-text-secondary: #c6cede;
-  --th-text-muted: #8e9bb4;
-  --th-text-faint: #5f6c85;
-  --th-accent: #60a5fa;
-  --th-accent-hover: #93c5fd;
-  --th-accent-soft: rgba(96, 165, 250, 0.14);
-  --th-selection: rgba(96, 165, 250, 0.28);
-  --th-cta-bg: #eef1f7;
-  --th-cta-hover: #dbe2ee;
-  --th-cta-text: #15171d;
-  --th-scroll: #3a4761;
-  --th-scroll-hover: #4d5c7a;
-  --th-shimmer-base: #5f6c85;
-  --th-shimmer-peak: #eef1f7;
-  --th-code-bg: #10131a;
-  --th-code-header: #171b25;
-  --th-code-inline-bg: #1e2534;
-  --th-code-inline-text: #93c5fd;
-  --syn-keyword: #c084fc;
-  --syn-string: #6ee7b7;
-  --syn-comment: #8e9bb4;
-  --syn-number: #fcd34d;
-  --syn-boolean: #fbbf24;
-  --syn-function: #60a5fa;
-  --syn-tag: #fb7185;
-  --syn-attr: #fcd34d;
-  --syn-prop: #7dd3fc;
-  --syn-punct: #a9b6cc;
-  --syn-plain: #e4e8f2;
-}
-
-:root[data-theme='aurora'] {
-  color-scheme: dark;
-  --th-main: #101223;
-  --th-sidebar: #0a0c1a;
-  --th-panel: #161a36;
-  --th-surface: #1f2450;
-  --th-elevated: #292e63;
-  --th-input: #171b3d;
-  --th-user: #37327c;
-  --th-user-hover: #443d94;
-  --th-user-text: #f2efff;
-  --th-border-subtle: #232850;
-  --th-border: #2f3670;
-  --th-border-strong: #474f9c;
-  --th-text-primary: #f0f1ff;
-  --th-text-secondary: #cdcbef;
-  --th-text-muted: #9b98c9;
-  --th-text-faint: #6e6b99;
-  --th-accent: #a78bfa;
-  --th-accent-hover: #c4b5fd;
-  --th-accent-soft: rgba(167, 139, 250, 0.16);
-  --th-selection: rgba(167, 139, 250, 0.3);
-  --th-cta-bg: #f0f1ff;
-  --th-cta-hover: #e2e0fb;
-  --th-cta-text: #0a0c1a;
-  --th-scroll: #3a4180;
-  --th-scroll-hover: #4d54a3;
-  --th-shimmer-base: #6e6b99;
-  --th-shimmer-peak: #f0f1ff;
-  --th-code-bg: #0b0d1e;
-  --th-code-header: #12152e;
-  --th-code-inline-bg: #1c2050;
-  --th-code-inline-text: #c4b5fd;
-  --syn-keyword: #e9d5ff;
-  --syn-string: #86efac;
-  --syn-comment: #9b98c9;
-  --syn-number: #fcd34d;
-  --syn-boolean: #fbbf24;
-  --syn-function: #93c5fd;
-  --syn-tag: #fda4af;
-  --syn-attr: #fcd34d;
-  --syn-prop: #7dd3fc;
-  --syn-punct: #a9a6d4;
-  --syn-plain: #e4e3f7;
-}
-
-:root[data-theme='light'] {
-  color-scheme: light;
-  --th-main: #f7f7f9;
-  --th-sidebar: #efeff3;
-  --th-panel: #ffffff;
-  --th-surface: #f1f1f5;
-  --th-elevated: #e4e4ec;
-  --th-input: #ffffff;
-  --th-user: #e0e7ff;
-  --th-user-hover: #d0d9fe;
-  --th-user-text: #312e81;
-  --th-border-subtle: #e6e6ee;
-  --th-border: #d6d6e2;
-  --th-border-strong: #b3b3c6;
-  --th-text-primary: #1c1c26;
-  --th-text-secondary: #3e3e52;
-  --th-text-muted: #65657c;
-  --th-text-faint: #8f91a8;
-  --th-accent: #4f46e5;
-  --th-accent-hover: #4338ca;
-  --th-accent-soft: rgba(79, 70, 229, 0.12);
-  --th-selection: rgba(79, 70, 229, 0.2);
-  --th-cta-bg: #1c1c26;
-  --th-cta-hover: #2e2e40;
-  --th-cta-text: #ffffff;
-  --th-scroll: #c9c9d8;
-  --th-scroll-hover: #a8a8be;
-  --th-shimmer-base: #8f91a8;
-  --th-shimmer-peak: #1c1c26;
-  --th-code-bg: #f4f4f8;
-  --th-code-header: #ebebf2;
-  --th-code-inline-bg: #e8e8f2;
-  --th-code-inline-text: #4338ca;
-  --syn-keyword: #7e22ce;
-  --syn-string: #047857;
-  --syn-comment: #65657c;
-  --syn-number: #b45309;
-  --syn-boolean: #b45309;
-  --syn-function: #0369a1;
-  --syn-tag: #be123c;
-  --syn-attr: #b45309;
-  --syn-prop: #0284c7;
-  --syn-punct: #3e3e52;
-  --syn-plain: #3e3e52;
-}
-
-:root[data-theme='breeze'] {
-  color-scheme: light;
-  --th-main: #f2f6fa;
-  --th-sidebar: #e9f0f7;
-  --th-panel: #ffffff;
-  --th-surface: #edf3f9;
-  --th-elevated: #dfe9f4;
-  --th-input: #ffffff;
-  --th-user: #d7e6fb;
-  --th-user-hover: #c6dcf8;
-  --th-user-text: #1e3a5f;
-  --th-border-subtle: #e2ecf5;
-  --th-border: #cfdeed;
-  --th-border-strong: #adc4dc;
-  --th-text-primary: #0f1c2e;
-  --th-text-secondary: #2e4259;
-  --th-text-muted: #51687f;
-  --th-text-faint: #7c93a9;
-  --th-accent: #0284c7;
-  --th-accent-hover: #0369a1;
-  --th-accent-soft: rgba(2, 132, 199, 0.12);
-  --th-selection: rgba(2, 132, 199, 0.2);
-  --th-cta-bg: #0f1c2e;
-  --th-cta-hover: #1d2f44;
-  --th-cta-text: #ffffff;
-  --th-scroll: #b9cede;
-  --th-scroll-hover: #93b2cf;
-  --th-shimmer-base: #7c93a9;
-  --th-shimmer-peak: #0f1c2e;
-  --th-code-bg: #eef5fb;
-  --th-code-header: #e2eef8;
-  --th-code-inline-bg: #dcebf7;
-  --th-code-inline-text: #0369a1;
-  --syn-keyword: #0369a1;
-  --syn-string: #047857;
-  --syn-comment: #51687f;
-  --syn-number: #b45309;
-  --syn-boolean: #b45309;
-  --syn-function: #0284c7;
-  --syn-tag: #be123c;
-  --syn-attr: #b45309;
-  --syn-prop: #0369a1;
-  --syn-punct: #2e4259;
-  --syn-plain: #2e4259;
 }
 
 /* ========================================================================== */
@@ -289,20 +103,20 @@
     monospace;
 }
 
-/* High-contrast text: assumes a dark canvas; light themes override below. */
+/* High-contrast text: palettes set text vars inline, so these need
+   !important to win the cascade. Light variants get darker text. */
 :root[data-contrast='high'] {
-  --th-text-primary: #ffffff;
-  --th-text-secondary: #f2f4f8;
-  --th-text-muted: #d6dbe6;
-  --th-text-faint: #bcc4d4;
+  --th-text-primary: #ffffff !important;
+  --th-text-secondary: #f2f4f8 !important;
+  --th-text-muted: #d6dbe6 !important;
+  --th-text-faint: #bcc4d4 !important;
 }
 
-:root[data-theme='light'][data-contrast='high'],
-:root[data-theme='breeze'][data-contrast='high'] {
-  --th-text-primary: #000000;
-  --th-text-secondary: #191926;
-  --th-text-muted: #33333f;
-  --th-text-faint: #4c4c5e;
+:root[data-mode='light'][data-contrast='high'] {
+  --th-text-primary: #000000 !important;
+  --th-text-secondary: #191926 !important;
+  --th-text-muted: #33333f !important;
+  --th-text-faint: #4c4c5e !important;
 }
 
 /* Native browser UI theming */

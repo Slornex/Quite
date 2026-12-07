@@ -3,8 +3,8 @@ import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, Short
 import { X, Globe, Cpu, Sliders, Keyboard, Info, Minimize2, Palette } from 'lucide-react';
 import { defaultShortcuts } from '../../services/shortcuts';
 import { normalizeBaseUrl } from '../../services/ai';
-import { defaultSettings, defaultCompressionSettings, saveDatabase } from '../../services/storage';
-import { applyTheme, applyUiPreferences, resolveThemeId, THEMES } from '../../services/themes';
+import { defaultSettings, defaultCompressionSettings } from '../../services/storage';
+import { applyTheme, applyUiPreferences } from '../../services/themes';
 import { ProvidersTab } from './tabs/ProvidersTab';
 import { SystemRolesTab } from './tabs/SystemRolesTab';
 import { ShortcutsTab, SHORTCUT_FIELDS } from './tabs/ShortcutsTab';
@@ -230,7 +230,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Live-preview selected theme while Settings is open.
   useEffect(() => {
     if (!isOpen) return;
-    applyTheme(resolveThemeId(formData.theme, formData.themeMode), formData.themeMode);
+    applyTheme(formData.theme, formData.themeMode);
     applyUiPreferences(formData);
   }, [isOpen, formData.theme, formData.themeMode, formData.fontFamily, formData.highContrastText]);
 
@@ -610,15 +610,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 fontFamily={formData.fontFamily}
                 highContrastText={formData.highContrastText}
                 onThemeSelect={(themeId) =>
-                  commitForm((prev) => ({
-                    ...prev,
-                    theme: themeId,
-                    // Picking a theme pins its scheme unless Auto is on.
-                    themeMode:
-                      prev.themeMode === 'auto'
-                        ? 'auto'
-                        : THEMES.find((t) => t.id === themeId)?.mode ?? prev.themeMode,
-                  }))
+                  // Every theme has dark + light variants now, so picking a
+                  // theme never needs to change the color-scheme mode.
+                  commitForm((prev) => ({ ...prev, theme: themeId }))
                 }
                 onThemeModeSelect={(mode) =>
                   commitForm((prev) => ({ ...prev, themeMode: mode }))

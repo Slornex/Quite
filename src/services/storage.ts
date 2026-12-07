@@ -1,10 +1,11 @@
 import { DatabaseSchema, AppSettings, CompressionSettings, CompressionStyle, Conversation } from '../types';
 import { sessionKeys } from './keyStore';
 import { defaultShortcuts } from './shortcuts';
+import { normalizeThemeId } from './themes';
 import { migrateConversation } from './branches';
-import { isThemeId } from './themes';
 
 const STORAGE_KEY = 'quite_offline_backup';
+const SETTINGS_STORAGE_KEY = 'quite_settings';
 
 export const COMPRESSION_PRESETS: Record<Exclude<CompressionStyle, 'custom'>, { label: string; desc: string; prompt: string }> = {
   balanced: {
@@ -82,7 +83,7 @@ Your goal: be someone people enjoy talking to, because you are helpful, honest, 
     },
   ],
   defaultSystemRoleId: 'sys-1',
-  theme: 'dark',
+  theme: 'obsidian',
   themeMode: 'auto',
   fontFamily: 'default',
   highContrastText: false,
@@ -126,7 +127,7 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
     ...settings,
     endpoints: Array.isArray(settings.endpoints) ? settings.endpoints : [],
     systemRoles: settings.systemRoles ?? defaultSettings.systemRoles,
-    theme: isThemeId(settings.theme) ? settings.theme : 'dark',
+    theme: normalizeThemeId(settings.theme),
     themeMode:
       settings.themeMode === 'dark' || settings.themeMode === 'light'
         ? settings.themeMode
@@ -184,43 +185,85 @@ export async function loadDatabase(): Promise<DatabaseSchema> {
   return initialDb;
 }
 
-export async function saveDatabase(data: DatabaseSchema): Promise<void> {
-  const endpoints = data.settings.endpoints ?? [];
+/* ------------------------------------------------------------------------ */
+/* Settings — dedicated settings.json (Electron) / quite_settings (web).     */
+/* Every field falls back to defaults when absent (normalizeSettings).       */
+/* ------------------------------------------------------------------------ */
 
-  // Cache plaintext keys in memory for the running session
-  for (const ep of endpoints) {
-    if (ep.apiKey) {
-      sessionKeys.set(ep.id, ep.apiKey);
+export async function loadSettings(
+  /** Settings embedded in the legacy db file — migration fallback only. */
+  legacyFallback?: AppSettings | null
+): Promise<AppSettings> {
+  try {
+    if (window.electronAPI?.settingsLoad) {
+      const raw = await window.electronAPI.settingsLoad();
+      if (raw) {
+        const s = normalizeSettings(raw as LegacySettings);
+        cacheSessionKeys(s);
+        return s;
+      }
+    }
+
+    const local = localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (local) {
+      const s = normalizeSettings(JSON.parse(local));
+      cacheSessionKeys(s);
+      return s;
+    }
+
+    if (legacyFallback) {
+      const s = normalizeSettings(legacyFallback);
+      cacheSessionKeys(s);
+      return s;
+    }
+  } catch (err) {
+    console.error('Failed to load settings:', err);
+  }
+  return normalizeSettings(null);
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  cacheSessionKeys(settings);
+
+  if (window.electronAPI?.settingsSave) {
+    try {
+      await window.electronAPI.settingsSave(JSON.stringify(settings));
+      return;
+    } catch (err) {
+      console.error('Failed to save settings:', err);
+      return;
     }
   }
 
-  const isElectron = Boolean(window.electronAPI?.dbSave);
-
-  if (isElectron) {
-    // When running in Electron, the main process encrypts apiKeys with OS safeStorage (DPAPI/Keychain)
-    const json = JSON.stringify(data, null, 2);
-    try {
-      await window.electronAPI!.dbSave(json);
-    } catch (err) {
-      console.error('Failed to save to electron db:', err);
-    }
-  } else {
-    // Web/browser preview fallback: Never write plaintext API keys to unencrypted localStorage.
-    // Strip apiKey before saving to localStorage; runtime session uses sessionKeys in memory.
-    const sanitized: DatabaseSchema = {
-      conversations: data.conversations,
-      settings: {
-        ...data.settings,
-        endpoints: endpoints.map((e) => ({
-          ...e,
-          apiKey: '',
-        })),
-      },
+  // Web/browser preview fallback: strip apiKeys — they live in sessionKeys.
+  try {
+    const sanitized = {
+      ...settings,
+      endpoints: (settings.endpoints ?? []).map((e) => ({ ...e, apiKey: '' })),
     };
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(sanitized, null, 2));
+  } catch (err) {
+    console.error('Failed to save settings to localStorage:', err);
+  }
+}
+
+export async function saveConversations(conversations: Conversation[]): Promise<void> {
+  if (window.electronAPI?.dbSave) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized, null, 2));
+      await window.electronAPI.dbSave(JSON.stringify({ conversations }));
+      return;
     } catch (err) {
-      console.error('Failed to save to localStorage:', err);
+      console.error('Failed to save conversations:', err);
+      return;
     }
+  }
+
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ conversations } satisfies Partial<DatabaseSchema>, null, 2)
+    );
+  } catch (err) {
+    console.error('Failed to save conversations to localStorage:', err);
   }
 }

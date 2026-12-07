@@ -88,7 +88,14 @@ export interface CompressionSettings {
   autoCompressThreshold?: number;
 }
 
-export type ThemeId = 'dark' | 'graphite' | 'aurora' | 'light' | 'breeze';
+export type ThemeId =
+  | 'obsidian'
+  | 'graphite'
+  | 'aurora'
+  | 'paper'
+  | 'breeze'
+  | 'forest'
+  | 'snow';
 
 /** auto = follow the OS; dark/light = pinned scheme. */
 export type ThemeMode = 'auto' | 'dark' | 'light';
@@ -157,6 +164,8 @@ export type UpdaterEvent =
 export interface ElectronAPI {
   dbLoad: () => Promise<DatabaseSchema | null>;
   dbSave: (payload: string) => Promise<{ success: boolean; error?: string }>;
+  settingsLoad?: () => Promise<AppSettings | null>;
+  settingsSave?: (payload: string) => Promise<{ success: boolean; error?: string }>;
   request: (
     payload: AiRequestPayload
   ) => Promise<{ ok: boolean; status: number; text: string; error?: string }>;

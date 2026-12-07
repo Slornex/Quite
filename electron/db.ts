@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 
 let dbPath: string;
+let settingsPath: string;
 
 function getDbPath(): string {
   if (!dbPath) {
@@ -10,6 +11,14 @@ function getDbPath(): string {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
   return dbPath;
+}
+
+function getSettingsPath(): string {
+  if (!settingsPath) {
+    settingsPath = path.join(app.getPath('userData'), 'settings.json');
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  }
+  return settingsPath;
 }
 
 // Helper to safely encrypt a secret string with OS keychain / DPAPI
@@ -51,16 +60,7 @@ ipcMain.handle('db-load', async () => {
     }
     const data = fs.readFileSync(p, 'utf-8');
     const db = JSON.parse(data);
-
-    // Decrypt endpoint apiKeys if present
-    if (db && db.settings && Array.isArray(db.settings.endpoints)) {
-      for (const ep of db.settings.endpoints) {
-        if (ep && ep.apiKey) {
-          ep.apiKey = decryptSecret(ep.apiKey);
-        }
-      }
-    }
-
+    decryptEndpointKeys(db?.settings);
     return db;
   } catch (err) {
     console.error('Error reading db:', err);
@@ -71,15 +71,7 @@ ipcMain.handle('db-load', async () => {
 ipcMain.handle('db-save', async (_event, payload: string) => {
   try {
     const db = JSON.parse(payload);
-
-    // Encrypt endpoint apiKeys before persisting to disk
-    if (db && db.settings && Array.isArray(db.settings.endpoints)) {
-      for (const ep of db.settings.endpoints) {
-        if (ep && ep.apiKey) {
-          ep.apiKey = encryptSecret(ep.apiKey);
-        }
-      }
-    }
+    encryptEndpointKeys(db?.settings);
 
     const securePayload = JSON.stringify(db, null, 2);
     const p = getDbPath();
@@ -89,6 +81,65 @@ ipcMain.handle('db-save', async (_event, payload: string) => {
     return { success: true };
   } catch (err: any) {
     console.error('Error saving db:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+/* ------------------------------------------------------------------------ */
+/* Settings persistence — dedicated settings.json so every preference is    */
+/* user-editable. Missing fields fall back to app defaults on load.          */
+/* ------------------------------------------------------------------------ */
+
+function readJsonFile(p: string): any | null {
+  try {
+    if (!fs.existsSync(p)) return null;
+    return JSON.parse(fs.readFileSync(p, 'utf-8'));
+  } catch (err) {
+    console.error(`Error reading ${path.basename(p)}:`, err);
+    return null;
+  }
+}
+
+function writeJsonFile(p: string, data: unknown): { success: boolean; error?: string } {
+  try {
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
+    fs.renameSync(tmp, p);
+    return { success: true };
+  } catch (err: any) {
+    console.error(`Error saving ${path.basename(p)}:`, err);
+    return { success: false, error: err.message };
+  }
+}
+
+function decryptEndpointKeys(settings: any) {
+  if (settings && Array.isArray(settings.endpoints)) {
+    for (const ep of settings.endpoints) {
+      if (ep && ep.apiKey) ep.apiKey = decryptSecret(ep.apiKey);
+    }
+  }
+  return settings;
+}
+
+function encryptEndpointKeys(settings: any) {
+  if (settings && Array.isArray(settings.endpoints)) {
+    for (const ep of settings.endpoints) {
+      if (ep && ep.apiKey) ep.apiKey = encryptSecret(ep.apiKey);
+    }
+  }
+  return settings;
+}
+
+ipcMain.handle('settings-load', async () => {
+  return decryptEndpointKeys(readJsonFile(getSettingsPath()));
+});
+
+ipcMain.handle('settings-save', async (_event, payload: string) => {
+  try {
+    const settings = encryptEndpointKeys(JSON.parse(payload));
+    return writeJsonFile(getSettingsPath(), settings);
+  } catch (err: any) {
+    console.error('Error saving settings:', err);
     return { success: false, error: err.message };
   }
 });
