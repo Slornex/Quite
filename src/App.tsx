@@ -1395,6 +1395,7 @@ export default function App() {
           isCompressing={isCompressing}
           onToggleCheckpoint={handleToggleCheckpoint}
           onAbort={handleAbortStream}
+          onNotify={(type, msg) => addToast(type, msg)}
         />
       </main>
 

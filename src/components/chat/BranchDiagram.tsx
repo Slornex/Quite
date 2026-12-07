@@ -9,9 +9,19 @@ import {
   CornerDownRight,
   Bookmark,
   Minimize2,
+  Download,
 } from 'lucide-react';
 import { ChatMessage } from '../../types';
 import { layoutTree, isCompressionCheckpoint } from '../../services/branches';
+import {
+  allBranches,
+  branchToNode,
+  exportFileName,
+  saveTextFile,
+  toJson,
+  toMarkdown,
+} from '../../services/export';
+import { useDismissable } from '../../hooks/useToasts';
 import { ForkDialog } from '../common/ForkDialog';
 
 interface BranchDiagramProps {
@@ -23,6 +33,7 @@ interface BranchDiagramProps {
   onSelectBranch: (messageId: string) => void;
   onForkToNewChat: (messageId: string, customName?: string) => void;
   onToggleCheckpoint?: (messageId: string) => void;
+  onNotify?: (type: 'success' | 'info' | 'warn' | 'error', text: string) => void;
 }
 
 interface View {
@@ -46,6 +57,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   onSelectBranch,
   onForkToNewChat,
   onToggleCheckpoint,
+  onNotify,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>({ k: 1, tx: 0, ty: 0 });
@@ -59,6 +71,11 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<'branch' | 'all'>('branch');
+  const [exportFormat, setExportFormat] = useState<'json' | 'md'>('json');
+  const [exporting, setExporting] = useState(false);
+  const exportRef = useDismissable(exportOpen, () => setExportOpen(false));
   // Node/edge glide transitions only arm after the first layout paints, so
   // opening the map doesn't animate every node in from the origin.
   const [layoutSettled, setLayoutSettled] = useState(false);
@@ -192,14 +209,58 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     setForkDialog({ messageId, defaultName });
   };
 
+  const doExport = async () => {
+    if (exporting || messages.length === 0) return;
+    setExporting(true);
+    try {
+      const branches =
+        exportScope === 'all'
+          ? allBranches(messages)
+          : [
+              branchToNode(
+                messages,
+                selectedId ?? messages[messages.length - 1]?.id
+              ),
+            ];
+      const ext = exportFormat === 'json' ? 'json' : 'md';
+      const content =
+        exportFormat === 'json'
+          ? toJson(conversationTitle, branches)
+          : toMarkdown(conversationTitle, branches);
+      const res = await saveTextFile({
+        defaultName: exportFileName(conversationTitle, ext),
+        content,
+        mime: ext === 'json' ? 'application/json' : 'text/markdown',
+        filters: [
+          {
+            name: ext === 'json' ? 'JSON' : 'Markdown',
+            extensions: [ext],
+          },
+        ],
+      });
+      setExportOpen(false);
+      if (res.saved) {
+        onNotify?.(
+          'success',
+          `Exported ${branches.length} branch${branches.length === 1 ? '' : 'es'}.`
+        );
+      } else if (res.error) {
+        onNotify?.('error', `Export failed: ${res.error}`);
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // Let the export popover consume Escape first.
+      if (e.key === 'Escape' && !exportOpen) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, exportOpen]);
 
   const zoomBy = (factor: number) => {
     const el = containerRef.current;
@@ -324,6 +385,85 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             className="ml-auto flex items-center gap-0.5"
             onPointerDown={(e) => e.stopPropagation()}
           >
+            {/* Export */}
+            <div className="relative" ref={exportRef}>
+              <button
+                onClick={() => setExportOpen((o) => !o)}
+                disabled={messages.length === 0}
+                title="Export chat"
+                aria-label="Export chat"
+                className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download className="w-4 h-4" />
+              </button>
+              {exportOpen && (
+                <div className="absolute right-0 top-full mt-1.5 w-64 rounded-xl border border-th-border bg-th-panel shadow-xl z-50 p-3 animate-in fade-in slide-in-from-top-1 duration-150">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-2 select-none">
+                    Export chat
+                  </div>
+
+                  <div className="text-[10px] text-th-muted mb-1 select-none">Scope</div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-th-surface mb-3">
+                    {(
+                      [
+                        ['branch', 'This branch'],
+                        ['all', 'All branches'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        onClick={() => setExportScope(value)}
+                        className={`px-2 py-1.5 text-[11px] rounded-md transition-colors cursor-pointer ${
+                          exportScope === value
+                            ? 'bg-th-elevated text-th-text font-medium shadow-sm'
+                            : 'text-th-muted hover:text-th-text'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="text-[10px] text-th-muted mb-1 select-none">Format</div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-th-surface mb-3">
+                    {(
+                      [
+                        ['json', 'JSON'],
+                        ['md', 'Markdown'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        onClick={() => setExportFormat(value)}
+                        className={`px-2 py-1.5 text-[11px] rounded-md transition-colors cursor-pointer ${
+                          exportFormat === value
+                            ? 'bg-th-elevated text-th-text font-medium shadow-sm'
+                            : 'text-th-muted hover:text-th-text'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={() => void doExport()}
+                    disabled={exporting}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-medium rounded-lg bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {exporting
+                      ? 'Exporting…'
+                      : `Export ${exportScope === 'all' ? `all ${allBranches(messages).length} branches` : 'branch'}`}
+                  </button>
+                  <p className="mt-2 text-[10px] leading-4 text-th-faint select-none">
+                    Includes only message roles and content — no model, time, or
+                    provider data. "This branch" follows the selected node.
+                  </p>
+                </div>
+              )}
+            </div>
+            <div className="w-px h-4 bg-th-border mx-1" />
             <button
               onClick={() => zoomBy(0.8)}
               title="Zoom out"

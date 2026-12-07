@@ -61,6 +61,7 @@ interface ChatAreaProps {
   onCompress?: () => void;
   isCompressing?: boolean;
   onToggleCheckpoint?: (messageId: string) => void;
+  onNotify?: (type: 'success' | 'info' | 'warn' | 'error', text: string) => void;
 }
 
 const LOADING_WORDS = [
@@ -162,6 +163,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onCompress,
   isCompressing = false,
   onToggleCheckpoint,
+  onNotify,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -705,6 +707,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onDiagramOpenChange(false);
         }}
         onToggleCheckpoint={onToggleCheckpoint}
+        onNotify={onNotify}
       />
     </div>
   );

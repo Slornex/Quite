@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -212,6 +212,27 @@ ipcMain.on('app:set-theme', (_event, payload: { color: string; symbolColor: stri
     }
   } catch (err) {
     console.error('Failed to update title bar overlay:', err);
+  }
+});
+
+interface SaveFilePayload {
+  defaultName?: string;
+  content: string;
+  filters?: { name: string; extensions: string[] }[];
+}
+
+ipcMain.handle('app:save-file', async (event, payload: SaveFilePayload) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  try {
+    const result = await dialog.showSaveDialog(win ?? undefined, {
+      defaultPath: payload.defaultName,
+      filters: payload.filters,
+    });
+    if (result.canceled || !result.filePath) return { saved: false };
+    fs.writeFileSync(result.filePath, payload.content, 'utf-8');
+    return { saved: true, path: result.filePath };
+  } catch (err) {
+    return { saved: false, error: String(err) };
   }
 });
 

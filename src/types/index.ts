@@ -184,6 +184,12 @@ export interface ElectronAPI {
     handlers: AiStreamHandlers
   ) => () => void;
   openExternal?: (url: string) => Promise<void>;
+  /** Native "save as" dialog + file write. Absent in plain-browser dev. */
+  saveFile?: (opts: {
+    defaultName?: string;
+    content: string;
+    filters?: { name: string; extensions: string[] }[];
+  }) => Promise<{ saved: boolean; path?: string; error?: string }>;
   setTitleBarTheme?: (payload: {
     color: string;
     symbolColor: string;
