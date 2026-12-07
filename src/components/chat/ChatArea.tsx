@@ -455,11 +455,37 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         >
           <div className="w-full max-w-3xl mx-auto space-y-7">
             {messages.length === 0 ? (
-              <div className="min-h-[60vh] flex flex-col items-center justify-center text-center">
-                <div className="w-12 h-12 rounded-2xl bg-th-surface border border-th-border flex items-center justify-center mb-4 text-th-text-2 shadow-md">
-                  <Bot className="w-6 h-6" />
+              <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
+                <div className="relative mb-6">
+                  <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-th-accent/20 to-th-accent/5 border border-th-accent/20 flex items-center justify-center shadow-lg">
+                    <Bot className="w-10 h-10 text-th-accent" />
+                  </div>
+                  <div className="absolute -inset-2 rounded-3xl bg-th-accent/10 blur-xl -z-10" />
                 </div>
-                <p className="text-sm font-medium text-th-text-2">Start a new chat</p>
+                <h2 className="text-2xl font-bold text-th-text mb-2">Welcome to Quite</h2>
+                <p className="text-sm text-th-text-2 max-w-md mb-6">
+                  Start a conversation by typing below. Your AI assistant is ready to help with any task.
+                </p>
+                <div className="flex flex-wrap gap-2 justify-center">
+                  <button
+                    onClick={() => onInputChange('Explain how quantum computing works')}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-th-surface border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+                  >
+                    Explain quantum computing
+                  </button>
+                  <button
+                    onClick={() => onInputChange('Write a Python function to sort a list')}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-th-surface border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+                  >
+                    Write Python code
+                  </button>
+                  <button
+                    onClick={() => onInputChange('Summarize the key points of machine learning')}
+                    className="px-3 py-1.5 text-xs rounded-lg bg-th-surface border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+                  >
+                    Summarize ML
+                  </button>
+                </div>
               </div>
             ) : (
               messages.map((m) => {
