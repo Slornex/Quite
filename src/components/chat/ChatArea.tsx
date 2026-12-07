@@ -457,7 +457,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
                   <div className="w-20 h-20 rounded-3xl bg-th-surface flex items-center justify-center shadow-lg shadow-black/20">
-                    <img src="/logo.svg" alt="Quite" className="w-12 h-12" />
+                    <img src="./logo.svg" alt="Quite" className="w-12 h-12" />
                   </div>
                 </div>
                 <h2 className="text-2xl font-bold text-th-text mb-2">Welcome to Quite</h2>
