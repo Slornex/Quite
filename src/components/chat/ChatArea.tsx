@@ -12,7 +12,7 @@ import {
   ChevronRight,
   GitFork,
   Network,
-  Minimize2,
+  Shrink,
   Bookmark,
   Loader2,
   Square,
@@ -175,6 +175,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>('');
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  const [msgMenu, setMsgMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const msgMenuRef = useRef<HTMLDivElement>(null);
 
   const openForkDialog = (messageId: string) => {
     const defaultName = (conversationTitle || 'Forked chat').trim().slice(0, 50) + ' (fork)';
@@ -285,6 +287,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const handleScroll = () => {
     // Ignore the scroll events produced by our own follow animation.
     if (scrollRaf.current !== null) return;
+    setMsgMenu(null);
     const el = scrollRef.current;
     if (!el) return;
     stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -296,6 +299,25 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       onSend();
     }
   };
+
+  // Close the message context menu on outside click or Escape.
+  useEffect(() => {
+    if (!msgMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (msgMenuRef.current && !msgMenuRef.current.contains(e.target as Node)) {
+        setMsgMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMsgMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [msgMenu]);
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -373,7 +395,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               {isCompressing ? (
                 <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
               ) : (
-                <Minimize2 className="w-4 h-4" />
+                <Shrink className="w-4 h-4" />
               )}
             </button>
           </div>
@@ -382,6 +404,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {/* Messages Scroll Area */}
         <div
           ref={scrollRef}
+          data-chat-scroll
           onScroll={handleScroll}
           onWheel={stopAutoScroll}
           onTouchStart={stopAutoScroll}
@@ -418,7 +441,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       <div className="message-enter flex items-center gap-3 w-full my-3">
                         <div className="flex-1 h-px bg-amber-500/30" />
                         <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-400/90 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
-                          <Minimize2 className="w-3 h-3" />
+                          <Shrink className="w-3 h-3" />
                           Compressed · {m.compressedCount} messages
                         </span>
                         <div className="flex-1 h-px bg-amber-500/30" />
@@ -428,6 +451,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       className={`message-enter group flex gap-4 items-start ${
                         isUser ? 'justify-end' : 'justify-start'
                       }`}
+                      onContextMenu={(e) => {
+                        if (isEditing) return;
+                        e.preventDefault();
+                        setMsgMenu({
+                          id: m.id,
+                          x: Math.min(e.clientX, window.innerWidth - 190),
+                          y: Math.min(e.clientY, window.innerHeight - 260),
+                        });
+                      }}
                     >
                       <div
                         className={`relative flex flex-col items-start ${
@@ -694,6 +726,88 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onCancel={() => setForkDialog(null)}
         />
       )}
+
+      {/* Message context menu (right-click) */}
+      {msgMenu &&
+        (() => {
+          const m = tree.find((x) => x.id === msgMenu.id);
+          if (!m) return null;
+          const isUserMsg = m.role === 'user' && !isCompressionCheckpoint(m);
+          const isCompressedMsg = isCompressionCheckpoint(m);
+          const item =
+            'w-full flex items-center gap-2 px-3 py-2 text-left text-xs text-th-text-2 hover:bg-th-surface hover:text-th-text transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed';
+          const icon = 'w-3.5 h-3.5 text-th-muted shrink-0';
+          return (
+            <div
+              ref={msgMenuRef}
+              style={{ top: msgMenu.y, left: msgMenu.x }}
+              className="fixed z-50 w-48 bg-th-panel border border-th-border rounded-xl shadow-xl py-1 select-none animate-in fade-in zoom-in-95 duration-100"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className={item}
+                onClick={() => {
+                  void handleCopy(m.id, m.content);
+                  setMsgMenu(null);
+                }}
+              >
+                <Copy className={icon} />
+                Copy message
+              </button>
+              {isUserMsg && (
+                <button
+                  className={item}
+                  onClick={() => {
+                    startEdit(m);
+                    setMsgMenu(null);
+                  }}
+                >
+                  <Pencil className={icon} />
+                  Edit message
+                </button>
+              )}
+              {!isUserMsg && !isCompressedMsg && (
+                <button
+                  className={item}
+                  disabled={isLoading}
+                  onClick={() => {
+                    onRegenerate?.(m.id);
+                    setMsgMenu(null);
+                  }}
+                >
+                  <RefreshCw className={icon} />
+                  Regenerate
+                </button>
+              )}
+              <button
+                className={item}
+                disabled={isLoading}
+                onClick={() => {
+                  openForkDialog(m.id);
+                  setMsgMenu(null);
+                }}
+              >
+                <GitFork className={icon} />
+                Fork to new chat
+              </button>
+              {!isCompressedMsg && onToggleCheckpoint && (
+                <button
+                  className={item}
+                  disabled={isLoading}
+                  onClick={() => {
+                    onToggleCheckpoint(m.id);
+                    setMsgMenu(null);
+                  }}
+                >
+                  <Bookmark
+                    className={`${icon} ${m.isCheckpoint ? 'text-sky-400 fill-current' : ''}`}
+                  />
+                  {m.isCheckpoint ? 'Remove checkpoint' : 'Save checkpoint'}
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
       <BranchDiagram
         isOpen={diagramOpen}

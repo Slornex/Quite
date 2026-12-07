@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minimize2 } from 'lucide-react';
+import { Shrink } from 'lucide-react';
 import { CompressionSettings, CompressionStyle, EndpointConfig } from '../../../types';
 import { defaultCompressionSettings, COMPRESSION_PRESETS } from '../../../services/storage';
 
@@ -323,7 +323,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
 
       {/* Info note */}
       <div className="flex items-start gap-3 p-4 bg-th-sidebar/60 rounded-2xl border border-th-border">
-        <Minimize2 className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
+        <Shrink className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
         <p className="text-xs text-th-muted leading-relaxed">
           Compressing creates a checkpoint node in your conversation tree.
           Future replies only send the checkpoint summary plus recent messages

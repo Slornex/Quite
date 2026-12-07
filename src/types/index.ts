@@ -58,6 +58,10 @@ export interface ShortcutConfig {
   toggleMap: string;
   compress: string;
   searchChats: string;
+  copyLastReply: string;
+  exportChat: string;
+  nextChat: string;
+  prevChat: string;
 }
 
 export interface SystemRole {
@@ -65,6 +69,8 @@ export interface SystemRole {
   name: string;
   prompt: string;
   isDefault?: boolean;
+  /** Ships with the app — read-only; clone it to customize. */
+  builtin?: boolean;
 }
 
 export type CompressionStyle = 'balanced' | 'concise' | 'detailed' | 'custom';

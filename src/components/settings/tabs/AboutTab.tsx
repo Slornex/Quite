@@ -5,7 +5,6 @@ import { MarkdownContent } from '../../markdown/MarkdownContent';
 
 interface AboutTabProps {
   appVersion: string;
-  slornexDp: string;
   updateState: AppUpdateState;
   onCheckUpdates: () => void;
   onDownloadUpdate: () => void;
@@ -21,7 +20,6 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 
 export const AboutTab: React.FC<AboutTabProps> = ({
   appVersion,
-  slornexDp,
   updateState,
   onCheckUpdates,
   onDownloadUpdate,
@@ -174,7 +172,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
         <SectionLabel>Developer</SectionLabel>
         <div className="bg-th-panel border border-th-border rounded-2xl p-5 flex items-center gap-4">
           <img
-            src={slornexDp}
+            src="./slornex.png"
             alt="Slornex"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).style.display = 'none';

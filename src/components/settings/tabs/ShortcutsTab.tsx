@@ -24,6 +24,26 @@ export const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: 
     label: 'Search chats',
     desc: 'Open the sidebar and jump to chat search.',
   },
+  {
+    key: 'copyLastReply',
+    label: 'Copy last reply',
+    desc: 'Copy the latest assistant message to the clipboard.',
+  },
+  {
+    key: 'exportChat',
+    label: 'Export chat',
+    desc: 'Save the active conversation as a Markdown file.',
+  },
+  {
+    key: 'nextChat',
+    label: 'Next chat',
+    desc: 'Switch to the next conversation in the sidebar.',
+  },
+  {
+    key: 'prevChat',
+    label: 'Previous chat',
+    desc: 'Switch to the previous conversation in the sidebar.',
+  },
 ];
 
 interface ShortcutsTabProps {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, ShortcutConfig, SystemRole } from '../../types';
-import { X, Globe, Cpu, Sliders, Keyboard, Info, Minimize2, Palette } from 'lucide-react';
+import { X, Globe, Cpu, Sliders, Keyboard, Info, Shrink, Palette } from 'lucide-react';
 import { defaultShortcuts } from '../../services/shortcuts';
 import { normalizeBaseUrl } from '../../services/ai';
 import { defaultSettings, defaultCompressionSettings } from '../../services/storage';
@@ -18,15 +18,12 @@ import { ShortcutRecorder } from './ShortcutRecorder';
 import { ClearDataDialog } from './ClearDataDialog';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
-const SLORNEX_DP_CACHE_KEY = 'quite_slornex_dp_cache';
-const SLORNEX_DP_URL = 'https://github.com/slornex.png';
-
 type SettingsTab = 'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'about';
 
 const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ReactNode; section: 'ai' | 'app' | 'bottom' }[] = [
   { id: 'endpoints', label: 'Providers', icon: <Globe className="w-4 h-4" />, section: 'ai' },
-  { id: 'system', label: 'System Role', icon: <Cpu className="w-4 h-4" />, section: 'ai' },
-  { id: 'compression', label: 'Compression', icon: <Minimize2 className="w-4 h-4" />, section: 'ai' },
+  { id: 'system', label: 'Roles', icon: <Cpu className="w-4 h-4" />, section: 'ai' },
+  { id: 'compression', label: 'Compression', icon: <Shrink className="w-4 h-4" />, section: 'ai' },
   { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" />, section: 'app' },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="w-4 h-4" />, section: 'app' },
   { id: 'about', label: 'About', icon: <Info className="w-4 h-4" />, section: 'bottom' },
@@ -94,47 +91,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [providerDiscardConfirm, setProviderDiscardConfirm] = useState(false);
   const [systemRoleDiscardConfirm, setSystemRoleDiscardConfirm] = useState(false);
   const [clearDataModalOpen, setClearDataModalOpen] = useState(false);
-  const [slornexDp, setSlornexDp] = useState<string>(() => {
-    try {
-      return localStorage.getItem(SLORNEX_DP_CACHE_KEY) || SLORNEX_DP_URL;
-    } catch {
-      return SLORNEX_DP_URL;
-    }
-  });
-
-  useEffect(() => {
-    if (!isOpen || currentTab !== 'about') return;
-    try {
-      if (localStorage.getItem(SLORNEX_DP_CACHE_KEY)) return;
-    } catch {
-      // ignore
-    }
-    fetch(SLORNEX_DP_URL)
-      .then((res) => (res.ok ? res.blob() : null))
-      .then((blob) => {
-        if (!blob) return;
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-          if (dataUrl) {
-            setSlornexDp(dataUrl);
-            try {
-              localStorage.setItem(SLORNEX_DP_CACHE_KEY, dataUrl);
-            } catch {
-              // ignore quota errors
-            }
-          }
-        };
-        reader.readAsDataURL(blob);
-      })
-      .catch(() => {
-        // keep fallback URL
-      });
-  }, [isOpen, currentTab]);
 
   const activeSystemRole =
     formData.systemRoles.find((r) => r.id === activeSystemRoleId) ?? null;
-  const isBuiltInDefaultRole = activeSystemRole?.id === 'sys-1';
+  const isBuiltInRole = !!activeSystemRole?.builtin;
 
   // Closing an editor discards its working copy. A brand-new provider only
   // exists in the draft, so cancelling simply leaves the list untouched.
@@ -442,6 +402,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleDeleteSystemRole = () => {
     if (!activeSystemRoleId) return;
+    const role = formData.systemRoles.find((r) => r.id === activeSystemRoleId);
+    if (role?.builtin) return;
     if (formData.systemRoles.length <= 1) return;
     commitForm((fd) => {
       const remaining = fd.systemRoles.filter((r) => r.id !== activeSystemRoleId);
@@ -457,6 +419,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setActiveSystemRoleId(null);
     setEditSystemRoleName('');
     setEditSystemRolePrompt('');
+  };
+
+  // Clone any role (built-in or custom) into a new editable copy — the
+  // quick way to customize a shipped persona without touching the original.
+  const handleCloneRole = () => {
+    const src = formDataRef.current.systemRoles.find(
+      (r) => r.id === activeSystemRoleId
+    );
+    if (!src) return;
+    const newId = 'sys-' + Date.now();
+    const clone: SystemRole = {
+      id: newId,
+      name: `${src.name} copy`,
+      prompt: src.prompt,
+      isDefault: false,
+      builtin: false,
+    };
+    commitForm((fd) => ({
+      ...fd,
+      systemRoles: [...fd.systemRoles, clone],
+    }));
+    setActiveSystemRoleId(newId);
+    setNewSystemRoleId(newId);
+    setEditSystemRoleName(clone.name);
+    setEditSystemRolePrompt(clone.prompt);
+    setOpenSystemRoleEditor(true);
+    onNotify?.('Role duplicated.');
   };
 
   const handleSaveSystemRole = () => {
@@ -481,7 +470,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ),
     }));
     if (changed) {
-      onNotify?.(isNew ? 'System role added.' : 'System role saved.');
+      onNotify?.(isNew ? 'Role added.' : 'Role saved.');
     }
   };
 
@@ -543,7 +532,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className={`flex flex-1 overflow-hidden ${compact ? 'flex-col' : ''}`}>
           {/* Compact: horizontal tab bar */}
           {compact && (
-            <div className="bg-th-sidebar border-b border-th-border-subtle px-2 py-1.5 flex items-center gap-1 overflow-x-auto shrink-0">
+            <div className="bg-th-sidebar border-b border-th-border-subtle px-2 pt-1.5 pb-1 flex items-center gap-1 overflow-x-auto scrollbar-slim-x shrink-0">
               {SETTINGS_TABS.map((t) => (
                 <button
                   key={t.id}
@@ -569,10 +558,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </button>
             <button onClick={() => setCurrentTab('system')} className={tabButtonClass('system')}>
               <Cpu className="w-4 h-4" />
-              System Role
+              Roles
             </button>
             <button onClick={() => setCurrentTab('compression')} className={tabButtonClass('compression')}>
-              <Minimize2 className="w-4 h-4" />
+              <Shrink className="w-4 h-4" />
               Compression
             </button>
             <p className="px-3 pt-3 pb-1.5 text-[10px] font-medium uppercase tracking-wider text-th-faint">
@@ -670,7 +659,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {currentTab === 'about' && (
               <AboutTab
                 appVersion={appVersion}
-                slornexDp={slornexDp}
                 updateState={updateState}
                 onCheckUpdates={onCheckUpdates}
                 onDownloadUpdate={onDownloadUpdate}
@@ -735,7 +723,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* System Role Editor Popup */}
         {openSystemRoleEditor && activeSystemRoleId && (
           <SystemRoleEditor
-            isBuiltInDefaultRole={!!isBuiltInDefaultRole}
+            readOnly={isBuiltInRole}
+            isNew={!!newSystemRoleId}
             name={editSystemRoleName}
             prompt={editSystemRolePrompt}
             isDefault={activeSystemRole?.isDefault}
@@ -744,6 +733,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onSetDefault={
               activeSystemRoleId ? () => handleSetDefaultRole(activeSystemRoleId) : undefined
             }
+            onClone={handleCloneRole}
             onClose={requestCloseSystemRoleEditor}
             onSave={closeSystemRoleEditor}
             onDelete={() => {
@@ -751,7 +741,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               setNewSystemRoleId(null);
               setOpenSystemRoleEditor(false);
             }}
-            canDelete={formData.systemRoles.length > 1}
+            canDelete={!isBuiltInRole && formData.systemRoles.length > 1}
             canSave={!!editSystemRoleName.trim()}
           />
         )}

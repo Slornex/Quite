@@ -169,6 +169,18 @@
   background: transparent;
 }
 
+/* Slim horizontal scrollbar for single-row strip scrollers (e.g. the
+   compact settings tab bar) so it doesn't eat vertical space. */
+.scrollbar-slim-x {
+  scrollbar-width: thin;
+}
+.scrollbar-slim-x::-webkit-scrollbar {
+  height: 6px;
+}
+.scrollbar-slim-x::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }

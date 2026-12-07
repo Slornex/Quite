@@ -8,7 +8,7 @@ import {
   GitFork,
   CornerDownRight,
   Bookmark,
-  Minimize2,
+  Shrink,
   Download,
 } from 'lucide-react';
 import { ChatMessage } from '../../types';
@@ -319,11 +319,38 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     }
   };
 
+  // Keyboard pan: arrows or WASD move the canvas while the map is open.
+  const PAN_KEYS: Record<string, [number, number]> = {
+    ArrowLeft: [-60, 0],
+    a: [-60, 0],
+    A: [-60, 0],
+    ArrowRight: [60, 0],
+    d: [60, 0],
+    D: [60, 0],
+    ArrowUp: [0, -60],
+    w: [0, -60],
+    W: [0, -60],
+    ArrowDown: [0, 60],
+    s: [0, 60],
+    S: [0, 60],
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      // Let the export popover consume Escape first.
-      if (e.key === 'Escape' && !exportOpen) onClose();
+      if (e.key === 'Escape') {
+        // Let the export popover consume Escape first.
+        if (!exportOpen) onClose();
+        return;
+      }
+      const pan = PAN_KEYS[e.key];
+      if (!pan || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]'))
+        return;
+      e.preventDefault();
+      setAnimating(false);
+      setView((v) => ({ ...v, tx: v.tx + pan[0], ty: v.ty + pan[1] }));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -907,7 +934,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 <div className="text-[10px] uppercase tracking-wide text-th-muted mb-0.5 flex items-center gap-1.5">
                   {isCompressionCheckpoint(selected) ? (
                     <span className="text-amber-500 font-semibold flex items-center gap-1">
-                      <Minimize2 className="w-3 h-3" />
+                      <Shrink className="w-3 h-3" />
                       Compression Checkpoint · {selected.compressedCount} messages
                     </span>
                   ) : (

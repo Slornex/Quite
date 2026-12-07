@@ -9,6 +9,10 @@ export const defaultShortcuts: ShortcutConfig = {
   toggleMap: 'Ctrl+M',
   compress: 'Ctrl+.',
   searchChats: 'Ctrl+/',
+  copyLastReply: 'Ctrl+Shift+C',
+  exportChat: 'Ctrl+E',
+  nextChat: 'Ctrl+Shift+]',
+  prevChat: 'Ctrl+Shift+[',
 };
 
 const MODIFIER_KEYS = ['control', 'meta', 'alt', 'shift'];

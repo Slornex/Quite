@@ -5,6 +5,7 @@ import { sendChatMessage, generateChatTitle, compressConversationMessages } from
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
 import { applyTheme, applyUiPreferences } from './services/themes';
 import { getActivePath, getPathTo, getSiblings, deepestLeaf, buildContextForAI, isCompressionCheckpoint, estimateTokens } from './services/branches';
+import { branchToNode, exportFileName, saveTextFile, toMarkdown } from './services/export';
 import {
   compareVersions,
   fetchLatestRelease,
@@ -668,6 +669,62 @@ export default function App() {
         return;
       }
 
+      if (matchShortcut(e, sc.copyLastReply)) {
+        if (typingElsewhere || isSettingsOpen || diagramOpen) return;
+        const lastAssistant = [...activePath]
+          .reverse()
+          .find((m) => m.role === 'assistant' && m.content.trim());
+        e.preventDefault();
+        if (!lastAssistant) {
+          addToast('info', 'No reply to copy yet.');
+          return;
+        }
+        void navigator.clipboard
+          .writeText(lastAssistant.content)
+          .then(() => addToast('success', 'Reply copied.'))
+          .catch(() => addToast('error', 'Copy failed.'));
+        return;
+      }
+
+      if (matchShortcut(e, sc.exportChat)) {
+        if (isSettingsOpen || diagramOpen) return;
+        e.preventDefault();
+        void (async () => {
+          const conv = activeConversation;
+          const leafId = conv?.activeLeafId ?? activePath[activePath.length - 1]?.id;
+          if (!conv || !leafId) {
+            addToast('info', 'Nothing to export yet.');
+            return;
+          }
+          const content = toMarkdown(conv.title, [
+            branchToNode(conv.messages, leafId),
+          ]);
+          const res = await saveTextFile({
+            defaultName: exportFileName(conv.title, 'md'),
+            content,
+            mime: 'text/markdown',
+            filters: [{ name: 'Markdown', extensions: ['md'] }],
+          });
+          if (res.saved) addToast('success', 'Chat exported.');
+          else if (res.error) addToast('error', `Export failed: ${res.error}`);
+        })();
+        return;
+      }
+
+      if (matchShortcut(e, sc.nextChat) || matchShortcut(e, sc.prevChat)) {
+        if (isSettingsOpen || diagramOpen || conversations.length < 2) return;
+        e.preventDefault();
+        const dir = matchShortcut(e, sc.nextChat) ? 1 : -1;
+        const idx = conversations.findIndex((c) => c.id === activeId);
+        const next =
+          conversations[(idx + dir + conversations.length) % conversations.length];
+        if (next && next.id !== activeId) {
+          setActiveId(next.id);
+          if (isCompact) setIsSidebarOpen(false);
+        }
+        return;
+      }
+
       if (matchShortcut(e, sc.newChat)) {
         e.preventDefault();
         handleNewChat();
@@ -677,7 +734,60 @@ export default function App() {
 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [settings.shortcuts, isSettingsOpen, handleNewChat]);
+  }, [
+    settings.shortcuts,
+    isSettingsOpen,
+    diagramOpen,
+    isCompact,
+    handleNewChat,
+    activePath,
+    activeConversation,
+    conversations,
+    activeId,
+    addToast,
+  ]);
+
+  // Vim-style scrolling: arrows, WASD, PageUp/PageDown and Home/End move
+  // through the message list while the user isn't typing and no modal
+  // (settings or map) is covering the chat.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isSettingsOpen || diagramOpen) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.closest('input, textarea, select, [contenteditable="true"]')
+      )
+        return;
+      const el = document.querySelector<HTMLElement>('[data-chat-scroll]');
+      if (!el) return;
+
+      const step = 72;
+      const page = el.clientHeight * 0.9;
+      const k = e.key;
+      let handled = true;
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') el.scrollTop -= step;
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') el.scrollTop += step;
+      else if (k === 'PageUp') el.scrollTop -= page;
+      else if (k === 'PageDown') el.scrollTop += page;
+      // Space pages down only when nothing interactive is focused.
+      else if (
+        k === ' ' &&
+        (!target ||
+          target === document.body ||
+          target === el ||
+          target.closest('button, a, [role="button"]') === null)
+      )
+        el.scrollTop += page;
+      else if (k === 'Home') el.scrollTop = 0;
+      else if (k === 'End') el.scrollTop = el.scrollHeight;
+      else handled = false;
+
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isSettingsOpen, diagramOpen]);
 
   const handleDeleteConversation = (id: string) => {
     const updated = conversations.filter((c) => c.id !== id);

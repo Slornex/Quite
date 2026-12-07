@@ -1,8 +1,11 @@
 import React from 'react';
-import { X, Trash2, Star } from 'lucide-react';
+import { X, Trash2, Star, Copy } from 'lucide-react';
 
 interface SystemRoleEditorProps {
-  isBuiltInDefaultRole: boolean;
+  /** Built-in roles ship with the app: view-only, clone to customize. */
+  readOnly: boolean;
+  /** True while creating a brand-new role. */
+  isNew?: boolean;
   name: string;
   prompt: string;
   /** Whether this role is currently the default for new chats. */
@@ -10,6 +13,8 @@ interface SystemRoleEditorProps {
   onNameChange: (value: string) => void;
   onPromptChange: (value: string) => void;
   onSetDefault?: () => void;
+  /** Creates an editable copy of this role and opens it. */
+  onClone?: () => void;
   onClose: () => void;
   onSave: () => void;
   onDelete: () => void;
@@ -18,13 +23,15 @@ interface SystemRoleEditorProps {
 }
 
 export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
-  isBuiltInDefaultRole,
+  readOnly,
+  isNew = false,
   name,
   prompt,
   isDefault,
   onNameChange,
   onPromptChange,
   onSetDefault,
+  onClone,
   onClose,
   onSave,
   onDelete,
@@ -33,6 +40,11 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
 }) => {
   const wordCount = prompt.trim() ? prompt.trim().split(/\s+/).length : 0;
   const initial = (name.trim()[0] || 'R').toUpperCase();
+  const title = readOnly
+    ? 'Built-in Role'
+    : isNew
+      ? 'New Role'
+      : 'Edit Role';
 
   return (
     <div
@@ -49,10 +61,17 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
               {initial}
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-medium text-th-text tracking-wide truncate">
-                {isBuiltInDefaultRole ? 'Default System Role' : 'Edit System Role'}
-              </h2>
-              {name.trim() && !isBuiltInDefaultRole && (
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-medium text-th-text tracking-wide truncate">
+                  {title}
+                </h2>
+                {readOnly && (
+                  <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-th-surface border border-th-border text-th-muted shrink-0">
+                    Built-in
+                  </span>
+                )}
+              </div>
+              {name.trim() && (
                 <p className="text-[11px] text-th-faint truncate">{name.trim()}</p>
               )}
             </div>
@@ -75,19 +94,19 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
                 type="text"
                 value={name}
                 onChange={(e) => {
-                  if (!isBuiltInDefaultRole) onNameChange(e.target.value);
+                  if (!readOnly) onNameChange(e.target.value);
                 }}
-                readOnly={isBuiltInDefaultRole}
+                readOnly={readOnly}
                 placeholder="e.g. Coding Assistant"
                 className={`w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none transition-colors ${
-                  isBuiltInDefaultRole
+                  readOnly
                     ? 'opacity-75 cursor-default'
                     : 'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20'
                 }`}
               />
             </div>
 
-            {!isBuiltInDefaultRole && onSetDefault && (
+            {onSetDefault && (
               <button
                 type="button"
                 onClick={onSetDefault}
@@ -141,46 +160,62 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
                 rows={10}
                 value={prompt}
                 onChange={(e) => {
-                  if (!isBuiltInDefaultRole) onPromptChange(e.target.value);
+                  if (!readOnly) onPromptChange(e.target.value);
                 }}
-                readOnly={isBuiltInDefaultRole}
+                readOnly={readOnly}
                 placeholder="You are a helpful assistant..."
                 spellCheck={false}
                 className={`w-full bg-th-code border border-th-border rounded-xl p-3.5 text-sm text-th-text focus:outline-none resize-y leading-relaxed font-mono transition-colors ${
-                  isBuiltInDefaultRole
+                  readOnly
                     ? 'opacity-85 cursor-default'
                     : 'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20'
                 }`}
               />
               <p className="text-[10px] text-th-faint mt-1.5">
-                Injected as the system message for conversations using this role.
+                {readOnly
+                  ? 'Built-in roles are read-only — duplicate this role to customize it.'
+                  : 'Injected as the system message for conversations using this role.'}
               </p>
             </div>
           </div>
         </div>
 
-        {!isBuiltInDefaultRole && (
-          <div className="px-6 py-4 border-t border-th-border bg-th-sidebar flex items-center justify-between gap-3">
-            <button
-              onClick={onDelete}
-              disabled={!canDelete}
-              title={
-                !canDelete
-                  ? 'Keep at least one role'
-                  : 'Delete this role'
-              }
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              Delete role
-            </button>
-            <div className="flex items-center gap-3">
+        <div className="px-6 py-4 border-t border-th-border bg-th-sidebar flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            {onClone && (
               <button
-                onClick={onClose}
-                className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
+                onClick={onClone}
+                title="Create an editable copy of this role"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-th-text-2 hover:text-th-text bg-th-surface hover:bg-th-elevated rounded-lg transition-colors cursor-pointer"
               >
-                Cancel
+                <Copy className="w-3.5 h-3.5" />
+                Duplicate
               </button>
+            )}
+            {!readOnly && (
+              <button
+                onClick={onDelete}
+                disabled={!canDelete}
+                title={
+                  !canDelete
+                    ? 'Keep at least one role'
+                    : 'Delete this role'
+                }
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-950/30 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete role
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
+            >
+              {readOnly ? 'Close' : 'Cancel'}
+            </button>
+            {!readOnly && (
               <button
                 onClick={onSave}
                 disabled={!canSave}
@@ -188,9 +223,9 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
               >
                 Save role
               </button>
-            </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

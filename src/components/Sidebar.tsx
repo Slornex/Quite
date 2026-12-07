@@ -193,6 +193,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   }, [conversations, query]);
 
+  // Bucket conversations by recency so long histories stay scannable.
+  const grouped = useMemo(() => {
+    const day = 86400000;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayTs = today.getTime();
+    const buckets: { label: string; items: Conversation[] }[] = [
+      { label: 'Today', items: [] },
+      { label: 'Yesterday', items: [] },
+      { label: 'Previous 7 days', items: [] },
+      { label: 'Older', items: [] },
+    ];
+    for (const c of filtered) {
+      const ts = new Date(c.updatedAt || c.createdAt || Date.now())
+        .setHours(0, 0, 0, 0);
+      if (ts >= todayTs) buckets[0].items.push(c);
+      else if (ts >= todayTs - day) buckets[1].items.push(c);
+      else if (ts >= todayTs - 7 * day) buckets[2].items.push(c);
+      else buckets[3].items.push(c);
+    }
+    return buckets.filter((b) => b.items.length > 0);
+  }, [filtered]);
+
   const handleStartRename = (conv: Conversation) => {
     setMenuState(null);
     setEditingId(conv.id);
@@ -317,7 +340,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {conversations.length === 0 ? 'Start a new chat' : 'No chats found'}
               </div>
             ) : (
-              filtered.map((conv) => {
+              grouped.map((bucket) => (
+                <div key={bucket.label} className="mb-1.5 last:mb-0">
+                  <p className="px-3 pt-2 pb-1 text-[10px] font-medium uppercase tracking-wider text-th-faint select-none">
+                    {bucket.label}
+                  </p>
+                  <div className="space-y-0.5">
+                    {bucket.items.map((conv) => {
                 const isActive = conv.id === activeId;
                 const isEditing = conv.id === editingId;
                 const isMenuOpen = menuState?.convId === conv.id;
@@ -339,7 +368,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }}
                     className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all ${
                       isActive
-                        ? 'bg-th-surface text-th-text font-medium'
+                        ? 'bg-th-surface text-th-text font-medium shadow-[inset_2px_0_0_0_var(--th-accent)]'
                         : 'text-th-muted hover:text-th-text-2 hover:bg-th-surface/60'
                     }`}
                   >
@@ -386,7 +415,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     )}
                   </div>
                 );
-              })
+                    })}
+                  </div>
+                </div>
+              ))
             )}
           </div>
 
