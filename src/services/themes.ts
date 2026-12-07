@@ -563,8 +563,8 @@ export function applyUiPreferences({
     root.removeAttribute('data-contrast');
   }
   if (smoothCursor === false) {
-    root.removeAttribute('data-smooth-cursor');
+    root.removeAttribute('data-smooth-caret');
   } else {
-    root.setAttribute('data-smooth-cursor', 'on');
+    root.setAttribute('data-smooth-caret', 'on');
   }
 }

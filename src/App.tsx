@@ -19,7 +19,7 @@ import { UpdateModal } from './components/update/UpdateModal';
 import { MarkdownContent } from './components/markdown/MarkdownContent';
 import { Modal } from './components/common/Modal';
 import { Toast } from './components/common/Toast';
-import { SmoothCursor } from './components/common/SmoothCursor';
+import { TextCaret } from './components/common/TextCaret';
 import { ThemedTooltip } from './components/common/ThemedTooltip';
 import { useToasts } from './hooks/useToasts';
 import { Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
@@ -1631,7 +1631,7 @@ export default function App() {
         </Modal>
       )}
 
-      {settings.smoothCursor !== false && <SmoothCursor />}
+      {settings.smoothCursor !== false && <TextCaret />}
       <ThemedTooltip />
 
       {toasts.length > 0 && (

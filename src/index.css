@@ -171,10 +171,11 @@
 
 /* Slim horizontal scrollbar for single-row strip scrollers (e.g. the
    compact settings tab bar) so it doesn't eat vertical space. */
-/* Smooth (Neovide-style) cursor: hide the native pointer everywhere while
-   the interpolated cursor overlay is enabled. Text carets are unaffected. */
-html[data-smooth-cursor='on'] * {
-  cursor: none !important;
+/* Smooth (Neovide-style) text caret: hide the native caret while the
+   interpolated jelly caret overlay is enabled. */
+html[data-smooth-caret='on'] input:focus,
+html[data-smooth-caret='on'] textarea:focus {
+  caret-color: transparent;
 }
 
 /* Keep the scrollbar gutter reserved so toggling the sidebar never shifts

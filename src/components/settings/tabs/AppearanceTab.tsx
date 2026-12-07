@@ -201,9 +201,9 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
         <div className="flex items-center gap-3">
           <MousePointer2 className="w-4 h-4 text-th-muted shrink-0" />
           <div>
-            <p className="text-sm text-th-text font-medium">Smooth cursor</p>
+            <p className="text-sm text-th-text font-medium">Smooth text caret</p>
             <p className="text-[11px] text-th-faint mt-0.5">
-              Animated cursor that glides to your pointer across the whole app.
+              Animated caret that glides and stretches in text fields.
             </p>
           </div>
         </div>

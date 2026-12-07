@@ -1,0 +1,235 @@
+import React, { useEffect, useRef } from 'react';
+
+/**
+ * Neovide-style text caret: a smooth caret that glides toward the real
+ * insertion point and stretches ("jelly") with movement speed. The native
+ * caret is hidden via `caret-color: transparent` while this is enabled.
+ *
+ * Caret position is measured with a hidden mirror div that replicates the
+ * input's typography, so it works for any font/size/padding. Only single-
+ * line inputs and textareas are supported (collapsed selections only).
+ */
+
+const MIRROR_PROPS = [
+  'boxSizing', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth',
+  'borderLeftWidth', 'paddingTop', 'paddingRight', 'paddingBottom',
+  'paddingLeft', 'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch',
+  'fontSize', 'lineHeight', 'fontFamily', 'letterSpacing', 'wordSpacing',
+  'textIndent', 'textTransform', 'tabSize', 'textAlign', 'direction',
+] as const;
+
+interface CaretTarget {
+  x: number;
+  y: number;
+  h: number;
+}
+
+/** Measures the caret rectangle for a focused input/textarea. */
+function measureCaret(el: HTMLInputElement | HTMLTextAreaElement): CaretTarget | null {
+  const sel = el.selectionStart;
+  if (sel === null || el.selectionEnd !== sel) return null;
+  const value = el.value;
+  // Skip absurdly large fields — the mirror measurement would be costly and
+  // caret tracking there is imperceptible anyway.
+  if (value.length > 20000) return null;
+  if (value.length === 0 && sel === 0) {
+    // Empty field: caret sits at the content origin.
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const left =
+      rect.left +
+      parseFloat(style.borderLeftWidth) +
+      parseFloat(style.paddingLeft);
+    const top =
+      rect.top +
+      parseFloat(style.borderTopWidth) +
+      parseFloat(style.paddingTop);
+    return { x: left - el.scrollLeft, y: top - el.scrollTop, h: caretHeight(style) };
+  }
+
+  const style = getComputedStyle(el);
+  const div = document.createElement('div');
+  div.style.position = 'fixed';
+  div.style.top = '0px';
+  div.style.left = '0px';
+  div.style.visibility = 'hidden';
+  div.style.pointerEvents = 'none';
+  for (const p of MIRROR_PROPS) {
+    (div.style as unknown as Record<string, string>)[p] =
+      (style as unknown as Record<string, string>)[p];
+  }
+  div.style.boxSizing = 'border-box';
+  div.style.borderStyle = 'solid';
+  div.style.borderColor = 'transparent';
+  div.style.overflow = 'hidden';
+  div.style.whiteSpace = el instanceof HTMLTextAreaElement ? 'pre-wrap' : 'pre';
+  div.style.wordWrap = 'break-word';
+  div.style.height = 'auto';
+
+  const rect = el.getBoundingClientRect();
+  // Border-box width matching the element's padding box (clientWidth +
+  // borders). Scrollbar width is excluded via clientWidth already.
+  const bw =
+    parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+  div.style.left = `${rect.left}px`;
+  div.style.top = `${rect.top}px`;
+  div.style.width = `${el.clientWidth + bw}px`;
+
+  const before = value.slice(0, sel);
+  const after = value.slice(sel);
+  div.textContent = before;
+  const marker = document.createElement('span');
+  marker.textContent = after.length > 0 ? after[0] : '\u200b';
+  div.appendChild(marker);
+
+  document.body.appendChild(div);
+  const divRect = div.getBoundingClientRect();
+  const markerRect = marker.getBoundingClientRect();
+  document.body.removeChild(div);
+
+  const h = caretHeight(style);
+  const x = rect.left + (markerRect.left - divRect.left) - el.scrollLeft;
+  const y =
+    rect.top +
+    (markerRect.top - divRect.top) +
+    (markerRect.height - h) / 2 -
+    el.scrollTop;
+  return { x, y, h };
+}
+
+function caretHeight(style: CSSStyleDeclaration): number {
+  const lh = parseFloat(style.lineHeight);
+  if (Number.isFinite(lh) && lh > 0) return lh;
+  const fs = parseFloat(style.fontSize) || 14;
+  return fs * 1.2;
+}
+
+/** True for editable elements the caret can track. */
+function isCaretEditable(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement))
+    return false;
+  if (el instanceof HTMLInputElement) {
+    const t = el.type;
+    if (
+      t === 'checkbox' || t === 'radio' || t === 'range' || t === 'color' ||
+      t === 'file' || t === 'button' || t === 'submit' || t === 'reset' ||
+      t === 'image' || t === 'hidden'
+    )
+      return false;
+  }
+  return !el.disabled && !el.readOnly;
+}
+
+export const TextCaret: React.FC = () => {
+  const caretRef = useRef<HTMLDivElement>(null);
+  const target = useRef<CaretTarget | null>(null);
+  const current = useRef<CaretTarget | null>(null);
+  const stretch = useRef(0);
+  const measureQueued = useRef(false);
+
+  useEffect(() => {
+    const measure = () => {
+      measureQueued.current = false;
+      const el = document.activeElement;
+      if (!isCaretEditable(el)) {
+        target.current = null;
+        return;
+      }
+      try {
+        target.current = measureCaret(el);
+      } catch {
+        target.current = null;
+      }
+    };
+    const queueMeasure = () => {
+      if (measureQueued.current) return;
+      measureQueued.current = true;
+      requestAnimationFrame(measure);
+    };
+
+    // selectionchange covers typing, arrow keys, clicks and drag selections
+    // in every input/textarea at once.
+    document.addEventListener('selectionchange', queueMeasure);
+    document.addEventListener('focusin', queueMeasure);
+    document.addEventListener('focusout', queueMeasure);
+    document.addEventListener('input', queueMeasure, true);
+    document.addEventListener('keydown', queueMeasure, true);
+    document.addEventListener('keyup', queueMeasure, true);
+    document.addEventListener('click', queueMeasure, true);
+    // Scrolling a textarea moves its caret relative to the viewport.
+    document.addEventListener('scroll', queueMeasure, true);
+    window.addEventListener('blur', () => {
+      target.current = null;
+    });
+
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const el = caretRef.current;
+      const tgt = target.current;
+
+      if (el) {
+        if (tgt) {
+          const cur = current.current;
+          if (!cur) {
+            // First appearance: snap into place, no glide from nowhere.
+            current.current = { ...tgt };
+            stretch.current = 0;
+          } else {
+            const k = 1 - Math.exp(-dt * 20); // ~50ms settle
+            const nx = cur.x + (tgt.x - cur.x) * k;
+            const ny = cur.y + (tgt.y - cur.y) * k;
+            const dist = Math.hypot(nx - cur.x, ny - cur.y);
+            const speed = dt > 0 ? dist / dt : 0;
+            current.current = { x: nx, y: ny, h: tgt.h };
+            // Jelly: stretch vertically with speed, ease back when slow.
+            const targetStretch = Math.min(speed / 1800, 0.85);
+            const ks = 1 - Math.exp(-dt * (targetStretch > stretch.current ? 30 : 10));
+            stretch.current += (targetStretch - stretch.current) * ks;
+          }
+          const c = current.current!;
+          const s = 1 + stretch.current;
+          el.style.opacity = '1';
+          el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleY(${s.toFixed(3)})`;
+          el.style.height = `${c.h}px`;
+        } else {
+          current.current = null;
+          stretch.current = 0;
+          el.style.opacity = '0';
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('selectionchange', queueMeasure);
+      document.removeEventListener('focusin', queueMeasure);
+      document.removeEventListener('focusout', queueMeasure);
+      document.removeEventListener('input', queueMeasure, true);
+      document.removeEventListener('keydown', queueMeasure, true);
+      document.removeEventListener('keyup', queueMeasure, true);
+      document.removeEventListener('click', queueMeasure, true);
+      document.removeEventListener('scroll', queueMeasure, true);
+    };
+  }, []);
+
+  return (
+    <div
+      ref={caretRef}
+      className="fixed top-0 left-0 z-[9999] pointer-events-none opacity-0 transition-opacity duration-150"
+      style={{
+        width: 2,
+        marginLeft: -1,
+        borderRadius: 1,
+        backgroundColor: 'var(--th-accent)',
+        boxShadow: '0 0 6px color-mix(in srgb, var(--th-accent) 55%, transparent)',
+        transformOrigin: '50% 50%',
+        willChange: 'transform',
+      }}
+    />
+  );
+};
