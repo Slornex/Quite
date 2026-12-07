@@ -128,6 +128,8 @@ export interface AppSettings {
   fontFamily?: FontId;
   /** Boosts text contrast for readability. */
   highContrastText?: boolean;
+  /** Neovide-style interpolated cursor; native cursor is hidden when on. */
+  smoothCursor?: boolean;
   shortcuts?: ShortcutConfig;
   compression?: CompressionSettings;
 }

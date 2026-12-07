@@ -179,6 +179,7 @@ QUALITY BAR
   themeMode: 'auto',
   fontFamily: 'default',
   highContrastText: true,
+  smoothCursor: true,
   shortcuts: defaultShortcuts,
   compression: defaultCompressionSettings,
 };
@@ -244,6 +245,7 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
         : 'auto',
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
     highContrastText: settings.highContrastText ?? true,
+    smoothCursor: settings.smoothCursor ?? true,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   };

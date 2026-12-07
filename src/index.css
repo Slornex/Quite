@@ -171,6 +171,18 @@
 
 /* Slim horizontal scrollbar for single-row strip scrollers (e.g. the
    compact settings tab bar) so it doesn't eat vertical space. */
+/* Smooth (Neovide-style) cursor: hide the native pointer everywhere while
+   the interpolated cursor overlay is enabled. Text carets are unaffected. */
+html[data-smooth-cursor='on'] * {
+  cursor: none !important;
+}
+
+/* Keep the scrollbar gutter reserved so toggling the sidebar never shifts
+   the chat horizontally. */
+html {
+  scrollbar-gutter: stable;
+}
+
 .scrollbar-slim-x {
   scrollbar-width: thin;
 }

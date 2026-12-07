@@ -319,41 +319,80 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     }
   };
 
-  // Keyboard pan: arrows or WASD move the canvas while the map is open.
-  const PAN_KEYS: Record<string, [number, number]> = {
-    ArrowLeft: [-60, 0],
-    a: [-60, 0],
-    A: [-60, 0],
-    ArrowRight: [60, 0],
-    d: [60, 0],
-    D: [60, 0],
-    ArrowUp: [0, -60],
-    w: [0, -60],
-    W: [0, -60],
-    ArrowDown: [0, 60],
-    s: [0, 60],
-    S: [0, 60],
-  };
+  // Keyboard pan: arrows or WASD glide the canvas while held. A rAF loop
+  // integrates velocity so motion is smooth and framerate-independent;
+  // Shift doubles the speed. Glide transitions are disabled while a key is
+  // held so the pan tracks 1:1.
+  const heldPanKeys = useRef(new Set<string>());
 
   useEffect(() => {
     if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
+    heldPanKeys.current.clear();
+
+    const SPEED = 900; // screen px / second
+
+    let raf = 0;
+    let last = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const held = heldPanKeys.current;
+      if (held.size && !panRef.current) {
+        const boost = held.has('shift') ? 2.2 : 1;
+        let dx = 0;
+        let dy = 0;
+        if (held.has('ArrowLeft') || held.has('a') || held.has('A')) dx -= 1;
+        if (held.has('ArrowRight') || held.has('d') || held.has('D')) dx += 1;
+        if (held.has('ArrowUp') || held.has('w') || held.has('W')) dy -= 1;
+        if (held.has('ArrowDown') || held.has('s') || held.has('S')) dy += 1;
+        const len = Math.hypot(dx, dy) || 1;
+        const step = SPEED * boost * dt;
+        setAnimating(false);
+        setView((v) => ({
+          ...v,
+          tx: v.tx + (dx / len) * step,
+          ty: v.ty + (dy / len) * step,
+        }));
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    const PAN_KEYS = new Set([
+      'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+      'a', 'A', 'd', 'D', 'w', 'W', 's', 'S',
+    ]);
+    const isPanKey = (key: string) => PAN_KEYS.has(key) || key === 'Shift';
+    const keyName = (key: string) => (key === 'Shift' ? 'shift' : key);
+
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         // Let the export popover consume Escape first.
         if (!exportOpen) onClose();
         return;
       }
-      const pan = PAN_KEYS[e.key];
-      if (!pan || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!isPanKey(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]'))
         return;
       e.preventDefault();
-      setAnimating(false);
-      setView((v) => ({ ...v, tx: v.tx + pan[0], ty: v.ty + pan[1] }));
+      heldPanKeys.current.add(keyName(e.key));
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onKeyUp = (e: KeyboardEvent) => {
+      heldPanKeys.current.delete(keyName(e.key));
+    };
+    const clear = () => heldPanKeys.current.clear();
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clear);
+    return () => {
+      cancelAnimationFrame(raf);
+      clear();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clear);
+    };
   }, [isOpen, onClose, exportOpen]);
 
   const zoomBy = (factor: number) => {

@@ -548,9 +548,11 @@ export function applyTheme(themeId?: ThemeId, themeMode?: ThemeMode) {
 export function applyUiPreferences({
   fontFamily,
   highContrastText,
+  smoothCursor,
 }: {
   fontFamily?: FontId;
   highContrastText?: boolean;
+  smoothCursor?: boolean;
 }) {
   const root = document.documentElement;
   const font = FONTS.find((f) => f.id === fontFamily)?.stack ?? FONTS[0].stack;
@@ -559,5 +561,10 @@ export function applyUiPreferences({
     root.setAttribute('data-contrast', 'high');
   } else {
     root.removeAttribute('data-contrast');
+  }
+  if (smoothCursor === false) {
+    root.removeAttribute('data-smooth-cursor');
+  } else {
+    root.setAttribute('data-smooth-cursor', 'on');
   }
 }

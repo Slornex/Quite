@@ -1,18 +1,23 @@
-import React from 'react';
-import { Plus } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { EndpointConfig } from '../../../types';
+import { ContextMenu, ContextMenuItem } from '../../common/ContextMenu';
 
 interface ProvidersTabProps {
   endpoints: EndpointConfig[];
   onAddEndpoint: () => void;
   onOpenEndpoint: (ep: EndpointConfig) => void;
+  onDeleteEndpoint: (ep: EndpointConfig) => void;
 }
 
 export const ProvidersTab: React.FC<ProvidersTabProps> = ({
   endpoints,
   onAddEndpoint,
   onOpenEndpoint,
+  onDeleteEndpoint,
 }) => {
+  const [menu, setMenu] = useState<{ ep: EndpointConfig; x: number; y: number } | null>(null);
+
   return (
     <div className="flex flex-col gap-5 h-full">
       {/* Header */}
@@ -55,6 +60,10 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
               <div
                 key={ep.id}
                 onClick={() => onOpenEndpoint(ep)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu({ ep, x: e.clientX, y: e.clientY });
+                }}
                 className="group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text"
               >
                 <span className="w-2.5 h-2.5 rounded-full shrink-0 transition-colors bg-th-elevated group-hover:bg-th-muted" />
@@ -68,6 +77,28 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
           </div>
         )}
       </div>
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
+          <ContextMenuItem
+            icon={<Pencil className="w-3.5 h-3.5" />}
+            label="Edit provider"
+            onClick={() => {
+              onOpenEndpoint(menu.ep);
+              setMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            label="Delete provider"
+            danger
+            onClick={() => {
+              onDeleteEndpoint(menu.ep);
+              setMenu(null);
+            }}
+          />
+        </ContextMenu>
+      )}
     </div>
   );
 };

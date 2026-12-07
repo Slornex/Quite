@@ -19,6 +19,8 @@ import { UpdateModal } from './components/update/UpdateModal';
 import { MarkdownContent } from './components/markdown/MarkdownContent';
 import { Modal } from './components/common/Modal';
 import { Toast } from './components/common/Toast';
+import { SmoothCursor } from './components/common/SmoothCursor';
+import { ThemedTooltip } from './components/common/ThemedTooltip';
 import { useToasts } from './hooks/useToasts';
 import { Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
 
@@ -83,7 +85,7 @@ export default function App() {
   useEffect(() => {
     applyTheme(settings.theme, settings.themeMode);
     applyUiPreferences(settings);
-  }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText]);
+  }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText, settings.smoothCursor]);
 
   // Track compact (narrow window) mode: below the breakpoint the sidebar
   // becomes an overlay drawer so the chat keeps the full width.
@@ -747,10 +749,27 @@ export default function App() {
     addToast,
   ]);
 
-  // Vim-style scrolling: arrows, WASD, PageUp/PageDown and Home/End move
-  // through the message list while the user isn't typing and no modal
-  // (settings or map) is covering the chat.
+  // Vim-style scrolling: arrows and W/S glide continuously while held,
+  // PageUp/PageDown/Home/End/Space jump per press. Suppressed while typing
+  // or when a modal (settings or map) covers the chat.
   useEffect(() => {
+    const held = new Set<'up' | 'down'>();
+    let raf = 0;
+    let last = performance.now();
+    const el = () =>
+      document.querySelector<HTMLElement>('[data-chat-scroll]');
+    const loop = (now: number) => {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      const node = el();
+      if (node && held.size) {
+        const dir = (held.has('down') ? 1 : 0) - (held.has('up') ? 1 : 0);
+        node.scrollTop += dir * 1100 * dt;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
     const onKey = (e: KeyboardEvent) => {
       if (isSettingsOpen || diagramOpen) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -759,34 +778,54 @@ export default function App() {
         target?.closest('input, textarea, select, [contenteditable="true"]')
       )
         return;
-      const el = document.querySelector<HTMLElement>('[data-chat-scroll]');
-      if (!el) return;
+      const node = el();
+      if (!node) return;
 
-      const step = 72;
-      const page = el.clientHeight * 0.9;
       const k = e.key;
-      let handled = true;
-      if (k === 'ArrowUp' || k === 'w' || k === 'W') el.scrollTop -= step;
-      else if (k === 'ArrowDown' || k === 's' || k === 'S') el.scrollTop += step;
-      else if (k === 'PageUp') el.scrollTop -= page;
-      else if (k === 'PageDown') el.scrollTop += page;
-      // Space pages down only when nothing interactive is focused.
-      else if (
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') {
+        held.add('up');
+        e.preventDefault();
+      } else if (k === 'ArrowDown' || k === 's' || k === 'S') {
+        held.add('down');
+        e.preventDefault();
+      } else if (k === 'PageUp') {
+        node.scrollTop -= node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (k === 'PageDown') {
+        node.scrollTop += node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (
         k === ' ' &&
         (!target ||
           target === document.body ||
-          target === el ||
+          target === node ||
           target.closest('button, a, [role="button"]') === null)
-      )
-        el.scrollTop += page;
-      else if (k === 'Home') el.scrollTop = 0;
-      else if (k === 'End') el.scrollTop = el.scrollHeight;
-      else handled = false;
-
-      if (handled) e.preventDefault();
+      ) {
+        node.scrollTop += node.clientHeight * 0.9;
+        e.preventDefault();
+      } else if (k === 'Home') {
+        node.scrollTop = 0;
+        e.preventDefault();
+      } else if (k === 'End') {
+        node.scrollTop = node.scrollHeight;
+        e.preventDefault();
+      }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (k === 'ArrowUp' || k === 'w' || k === 'W') held.delete('up');
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') held.delete('down');
+    };
+    const clear = () => held.clear();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clear);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clear);
+    };
   }, [isSettingsOpen, diagramOpen]);
 
   const handleDeleteConversation = (id: string) => {
@@ -1591,6 +1630,9 @@ export default function App() {
           </div>
         </Modal>
       )}
+
+      {settings.smoothCursor !== false && <SmoothCursor />}
+      <ThemedTooltip />
 
       {toasts.length > 0 && (
         <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 items-end pointer-events-none">

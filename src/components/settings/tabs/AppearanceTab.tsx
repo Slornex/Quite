@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast } from 'lucide-react';
+import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast, MousePointer2 } from 'lucide-react';
 import { FontId, ThemeId, ThemeMode } from '../../../types';
 import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
 import { useDismissable } from '../../../hooks/useToasts';
@@ -9,10 +9,12 @@ interface AppearanceTabProps {
   themeMode?: ThemeMode;
   fontFamily?: FontId;
   highContrastText?: boolean;
+  smoothCursor?: boolean;
   onThemeSelect: (themeId: ThemeId) => void;
   onThemeModeSelect: (mode: ThemeMode) => void;
   onFontSelect: (fontId: FontId) => void;
   onHighContrastToggle: (enabled: boolean) => void;
+  onSmoothCursorToggle: (enabled: boolean) => void;
 }
 
 const MODES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
@@ -26,10 +28,12 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   themeMode = 'auto',
   fontFamily = 'default',
   highContrastText = false,
+  smoothCursor = true,
   onThemeSelect,
   onThemeModeSelect,
   onFontSelect,
   onHighContrastToggle,
+  onSmoothCursorToggle,
 }) => {
   // Every theme has a dark and a light variant — previews show the variant
   // that the current mode setting resolves to.
@@ -187,6 +191,34 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
           <span
             className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
               highContrastText ? 'translate-x-5' : ''
+            }`}
+          />
+        </button>
+      </div>
+
+      {/* Smooth cursor */}
+      <div className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3">
+        <div className="flex items-center gap-3">
+          <MousePointer2 className="w-4 h-4 text-th-muted shrink-0" />
+          <div>
+            <p className="text-sm text-th-text font-medium">Smooth cursor</p>
+            <p className="text-[11px] text-th-faint mt-0.5">
+              Animated cursor that glides to your pointer across the whole app.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={smoothCursor}
+          onClick={() => onSmoothCursorToggle(!smoothCursor)}
+          className={`relative w-10 h-5 rounded-full transition-colors cursor-pointer shrink-0 ${
+            smoothCursor ? 'bg-emerald-500' : 'bg-th-elevated'
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+              smoothCursor ? 'translate-x-5' : ''
             }`}
           />
         </button>

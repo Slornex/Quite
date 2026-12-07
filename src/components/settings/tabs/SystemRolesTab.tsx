@@ -1,6 +1,7 @@
-import React from 'react';
-import { Plus, Lock } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Lock, Pencil, Trash2, Copy, Star } from 'lucide-react';
 import { SystemRole } from '../../../types';
+import { ContextMenu, ContextMenuItem } from '../../common/ContextMenu';
 
 interface SystemRolesTabProps {
   systemRoles: SystemRole[];
@@ -8,6 +9,8 @@ interface SystemRolesTabProps {
   onAddRole: () => void;
   onSetDefaultRole: (id: string) => void;
   onOpenRole: (role: SystemRole) => void;
+  onDeleteRole: (role: SystemRole) => void;
+  onCloneRole: (role: SystemRole) => void;
 }
 
 const RoleRow: React.FC<{
@@ -15,9 +18,11 @@ const RoleRow: React.FC<{
   isSelected: boolean;
   onOpen: () => void;
   onSetDefault: () => void;
-}> = ({ role, isSelected, onOpen, onSetDefault }) => (
+  onContextMenu: (e: React.MouseEvent) => void;
+}> = ({ role, isSelected, onOpen, onSetDefault, onContextMenu }) => (
   <div
     onClick={onOpen}
+    onContextMenu={onContextMenu}
     className={`group flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer ${
       isSelected
         ? 'bg-th-surface/80 border-th-border-strong text-th-text shadow-sm'
@@ -73,7 +78,10 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
   onAddRole,
   onSetDefaultRole,
   onOpenRole,
+  onDeleteRole,
+  onCloneRole,
 }) => {
+  const [menu, setMenu] = useState<{ role: SystemRole; x: number; y: number } | null>(null);
   const builtinRoles = systemRoles.filter((r) => r.builtin);
   const customRoles = systemRoles.filter((r) => !r.builtin);
 
@@ -84,6 +92,10 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
       isSelected={activeSystemRoleId === role.id}
       onOpen={() => onOpenRole(role)}
       onSetDefault={() => onSetDefaultRole(role.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setMenu({ role, x: e.clientX, y: e.clientY });
+      }}
     />
   );
 
@@ -136,6 +148,48 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} height={menu.role.builtin ? 130 : 190}>
+          <ContextMenuItem
+            icon={<Pencil className="w-3.5 h-3.5" />}
+            label="Edit role"
+            onClick={() => {
+              onOpenRole(menu.role);
+              setMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            icon={<Star className="w-3.5 h-3.5" />}
+            label={menu.role.isDefault ? 'Default role' : 'Set as default'}
+            disabled={menu.role.isDefault}
+            onClick={() => {
+              onSetDefaultRole(menu.role.id);
+              setMenu(null);
+            }}
+          />
+          <ContextMenuItem
+            icon={<Copy className="w-3.5 h-3.5" />}
+            label="Duplicate role"
+            onClick={() => {
+              onCloneRole(menu.role);
+              setMenu(null);
+            }}
+          />
+          {!menu.role.builtin && (
+            <ContextMenuItem
+              icon={<Trash2 className="w-3.5 h-3.5" />}
+              label="Delete role"
+              danger
+              disabled={systemRoles.length <= 1}
+              onClick={() => {
+                onDeleteRole(menu.role);
+                setMenu(null);
+              }}
+            />
+          )}
+        </ContextMenu>
       )}
     </div>
   );

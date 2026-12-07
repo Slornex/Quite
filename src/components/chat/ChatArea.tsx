@@ -652,21 +652,48 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
         </div>
 
-        {/* Bottom Typing Area */}
+        {/* Bottom Typing Area: input card with a connected curved shelf
+            holding the model/role pickers underneath. */}
         <div className="p-4 bg-th-main">
-          <div className="w-full max-w-3xl mx-auto relative flex flex-col bg-th-surface rounded-2xl border border-th-border shadow-lg focus-within:border-th-border-strong transition-colors">
-            <textarea
-              ref={textareaRef}
-              data-chat-input="true"
-              rows={1}
-              value={input}
-              onChange={(e) => onInputChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Message Quite..."
-              className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm py-3.5 pl-4 pr-12 resize-none focus:outline-none max-h-48"
-            />
+          <div className="w-full max-w-3xl mx-auto relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
+            <div className="relative">
+              <textarea
+                ref={textareaRef}
+                data-chat-input="true"
+                rows={1}
+                value={input}
+                onChange={(e) => onInputChange(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Message Quite..."
+                className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-3 pl-4 pr-12 resize-none focus:outline-none max-h-48"
+              />
 
-            <div className="flex items-center gap-1 px-2 pb-2 mr-12">
+              <div className="absolute right-2.5 bottom-2.5">
+                {isLoading ? (
+                  <button
+                    onClick={onAbort}
+                    title="Stop generating"
+                    className="p-2 rounded-xl bg-th-elevated text-th-text hover:bg-th-border transition-colors cursor-pointer shadow"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    onClick={onSend}
+                    disabled={!input.trim()}
+                    className={`p-2 rounded-xl transition-all ${
+                      input.trim()
+                        ? 'bg-th-cta text-th-cta-text hover:bg-th-cta-hover cursor-pointer shadow'
+                        : 'bg-th-elevated text-th-faint cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    <ArrowUp className="w-4 h-4 stroke-[2.5]" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 px-3 py-2 border-t border-th-border/60 bg-th-main/50 rounded-b-2xl">
               <ModelSelector
                 groups={groups || []}
                 value={model || ''}
@@ -685,30 +712,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   open={systemRoleMenuOpen}
                   onOpenChange={onSystemRoleMenuOpenChange || (() => {})}
                 />
-              )}
-            </div>
-
-            <div className="absolute right-2.5 bottom-2.5">
-              {isLoading ? (
-                <button
-                  onClick={onAbort}
-                  title="Stop generating"
-                  className="p-2 rounded-xl bg-th-elevated text-th-text hover:bg-th-border transition-colors cursor-pointer shadow"
-                >
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  onClick={onSend}
-                  disabled={!input.trim()}
-                  className={`p-2 rounded-xl transition-all ${
-                    input.trim()
-                      ? 'bg-th-cta text-th-cta-text hover:bg-th-cta-hover cursor-pointer shadow'
-                      : 'bg-th-elevated text-th-faint cursor-not-allowed opacity-60'
-                  }`}
-                >
-                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
-                </button>
               )}
             </div>
           </div>

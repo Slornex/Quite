@@ -362,6 +362,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     cancelProviderEditor();
   };
 
+  // Right-click "Delete" on a provider row in the list.
+  const handleDeleteEndpointFromList = (ep: EndpointConfig) => {
+    handleRemoveEndpoint(ep.id);
+    if (providerDraft?.id === ep.id) {
+      setProviderDraft(null);
+      setNewEndpointId(null);
+    }
+    onNotify?.('Provider deleted.');
+  };
+
   const handleAddSystemRole = () => {
     const newId = 'sys-' + Date.now();
     const newRole: SystemRole = {
@@ -421,12 +431,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setEditSystemRolePrompt('');
   };
 
+  // Right-click "Delete" on a role row in the list.
+  const handleDeleteRoleById = (role: SystemRole) => {
+    if (role.builtin || formData.systemRoles.length <= 1) return;
+    commitForm((fd) => {
+      const remaining = fd.systemRoles.filter((r) => r.id !== role.id);
+      return {
+        ...fd,
+        systemRoles: remaining,
+        defaultSystemRoleId:
+          fd.defaultSystemRoleId === role.id
+            ? remaining[0]?.id
+            : fd.defaultSystemRoleId,
+      };
+    });
+    if (activeSystemRoleId === role.id) {
+      setActiveSystemRoleId(null);
+      setEditSystemRoleName('');
+      setEditSystemRolePrompt('');
+      setOpenSystemRoleEditor(false);
+    }
+    onNotify?.('Role deleted.');
+  };
+
   // Clone any role (built-in or custom) into a new editable copy — the
   // quick way to customize a shipped persona without touching the original.
-  const handleCloneRole = () => {
-    const src = formDataRef.current.systemRoles.find(
-      (r) => r.id === activeSystemRoleId
-    );
+  const handleCloneRole = (role?: SystemRole) => {
+    const src =
+      role ??
+      formDataRef.current.systemRoles.find(
+        (r) => r.id === activeSystemRoleId
+      );
     if (!src) return;
     const newId = 'sys-' + Date.now();
     const clone: SystemRole = {
@@ -604,6 +639,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 endpoints={formData.endpoints}
                 onAddEndpoint={handleAddEndpoint}
                 onOpenEndpoint={handleOpenEndpoint}
+                onDeleteEndpoint={handleDeleteEndpointFromList}
               />
             )}
 
@@ -614,6 +650,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onAddRole={handleAddSystemRole}
                 onSetDefaultRole={handleSetDefaultRole}
                 onOpenRole={handleOpenRole}
+                onDeleteRole={handleDeleteRoleById}
+                onCloneRole={handleCloneRole}
               />
             )}
 
@@ -639,6 +677,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 themeMode={formData.themeMode}
                 fontFamily={formData.fontFamily}
                 highContrastText={formData.highContrastText}
+                smoothCursor={formData.smoothCursor}
                 onThemeSelect={(themeId) =>
                   // Every theme has dark + light variants now, so picking a
                   // theme never needs to change the color-scheme mode.
@@ -652,6 +691,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }
                 onHighContrastToggle={(enabled) =>
                   commitForm((prev) => ({ ...prev, highContrastText: enabled }))
+                }
+                onSmoothCursorToggle={(enabled) =>
+                  commitForm((prev) => ({ ...prev, smoothCursor: enabled }))
                 }
               />
             )}
