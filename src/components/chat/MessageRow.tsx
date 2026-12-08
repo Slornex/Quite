@@ -94,7 +94,7 @@ export const MessageRow = React.memo(function MessageRow({
         </div>
       )}
       <div
-        className={`message-enter msg-row group flex gap-4 items-start ${
+        className={`message-enter group flex gap-4 items-start ${
           isUser ? 'justify-end' : 'justify-start'
         }`}
         onContextMenu={(e) => {
@@ -160,7 +160,7 @@ export const MessageRow = React.memo(function MessageRow({
                   : undefined
               }
               title={isUser ? 'Click to edit' : undefined}
-              className={`selectable-text text-sm whitespace-pre-wrap break-words transition-all duration-150 ${
+              className={`cv-bubble selectable-text text-sm whitespace-pre-wrap break-words transition-all duration-150 ${
                 isUser
                   ? 'bg-th-user text-th-user-text rounded-3xl px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:brightness-110'
                   : isCompressed

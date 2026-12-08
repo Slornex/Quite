@@ -325,9 +325,11 @@ textarea,
   animation: message-enter 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Let the browser skip layout/paint for off-screen messages in long chats.
-   contain-intrinsic-size keeps the scrollbar stable before a row is seen. */
-.msg-row {
+/* Let the browser skip layout/paint for off-screen message bubbles in long
+   chats. Applied to the bubble (not the row) so the hover action bar — a
+   sibling that overflows below the row — is never clipped by paint
+   containment. contain-intrinsic-size keeps the scrollbar stable. */
+.cv-bubble {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
 }
