@@ -1,15 +1,12 @@
-import React, { useRef, useEffect, useLayoutEffect, useState, useMemo } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
 import {
   ArrowUp,
   ArrowDown,
   AlertCircle,
   PanelLeft,
   Copy,
-  Check,
   RefreshCw,
   Pencil,
-  ChevronLeft,
-  ChevronRight,
   GitFork,
   Network,
   Shrink,
@@ -19,10 +16,14 @@ import {
 } from 'lucide-react';
 import { ChatMessage, ModelGroup, SystemRole } from '../../types';
 import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../../services/branches';
-import { MarkdownContent } from '../markdown/MarkdownContent';
+import { MessageRow } from './MessageRow';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
-import { BranchDiagram } from './BranchDiagram';
+// The branch map is heavy (SVG layout + pan/zoom) and rarely opened, so it
+// is code-split and only mounted while visible.
+const BranchDiagram = lazy(() =>
+  import('./BranchDiagram').then((m) => ({ default: m.BranchDiagram }))
+);
 import { ForkDialog } from '../common/ForkDialog';
 
 interface ChatAreaProps {
@@ -113,22 +114,6 @@ const LoadingIndicator: React.FC = () => {
   );
 };
 
-const ActionButton: React.FC<{
-  onClick: () => void;
-  title: string;
-  disabled?: boolean;
-  children: React.ReactNode;
-}> = ({ onClick, title, disabled, children }) => (
-  <button
-    onClick={onClick}
-    title={title}
-    disabled={disabled}
-    className="p-1.5 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed no-drag"
-  >
-    {children}
-  </button>
-);
-
 export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
   allMessages,
@@ -179,10 +164,41 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [msgMenu, setMsgMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const msgMenuRef = useRef<HTMLDivElement>(null);
 
-  const openForkDialog = (messageId: string) => {
+  // Latest-ref for App-supplied callbacks: keeps their identity stable so
+  // memoized MessageRows don't re-render on every streamed frame, while
+  // still calling the freshest closure.
+  const latestProps = useRef({
+    onRegenerate,
+    onChangeVariant,
+    onEditUserMessage,
+    onToggleCheckpoint,
+  });
+  useEffect(() => {
+    latestProps.current = {
+      onRegenerate,
+      onChangeVariant,
+      onEditUserMessage,
+      onToggleCheckpoint,
+    };
+  });
+
+  const stableRegenerate = useCallback(
+    (id: string) => latestProps.current.onRegenerate?.(id),
+    []
+  );
+  const stableChangeVariant = useCallback(
+    (id: string, dir: 1 | -1) => latestProps.current.onChangeVariant?.(id, dir),
+    []
+  );
+  const stableToggleCheckpoint = useCallback(
+    (id: string) => latestProps.current.onToggleCheckpoint?.(id),
+    []
+  );
+
+  const openForkDialog = useCallback((messageId: string) => {
     const defaultName = (conversationTitle || 'Forked chat').trim().slice(0, 50) + ' (fork)';
     setForkDialog({ messageId, defaultName });
-  };
+  }, [conversationTitle]);
 
   const activeContextTokens = useMemo(
     () => estimateTokens(buildContextForAI(messages)),
@@ -361,7 +377,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     };
   }, [msgMenu]);
 
-  const handleCopy = async (id: string, text: string) => {
+  const handleCopy = useCallback(async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
@@ -369,27 +385,45 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     } catch {
       setCopiedId(null);
     }
-  };
+  }, []);
 
-  const startEdit = (m: ChatMessage) => {
+  const editTextRef = useRef('');
+  const handleEditTextChange = useCallback((value: string) => {
+    editTextRef.current = value;
+    setEditText(value);
+  }, []);
+
+  const startEdit = useCallback((m: ChatMessage) => {
     setEditingId(m.id);
     setEditText(m.content);
-  };
-  const cancelEdit = () => {
+    editTextRef.current = m.content;
+  }, []);
+  const cancelEdit = useCallback(() => {
     setEditingId(null);
     setEditText('');
-  };
-  const commitEdit = (m: ChatMessage) => {
-    const trimmed = editText.trim();
-    // Empty text is a cancel; identical text resubmits as a new branch.
-    if (!trimmed) {
+    editTextRef.current = '';
+  }, []);
+  const commitEdit = useCallback(
+    (m: ChatMessage) => {
+      const trimmed = editTextRef.current.trim();
+      // Empty text is a cancel; identical text resubmits as a new branch.
+      if (!trimmed) {
+        cancelEdit();
+        return;
+      }
+      latestProps.current.onEditUserMessage?.(m.id, trimmed);
       cancelEdit();
-      return;
-    }
-    onEditUserMessage?.(m.id, trimmed);
-    setEditingId(null);
-    setEditText('');
-  };
+    },
+    [cancelEdit]
+  );
+
+  const handleRowContextMenu = useCallback((e: React.MouseEvent, m: ChatMessage) => {
+    setMsgMenu({
+      id: m.id,
+      x: Math.min(e.clientX, window.innerWidth - 190),
+      y: Math.min(e.clientY, window.innerHeight - 260),
+    });
+  }, []);
 
   return (
     <div className="flex-1 flex h-full bg-th-main overflow-hidden">
@@ -489,10 +523,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               messages.map((m) => {
                 const isCompressed = isCompressionCheckpoint(m);
                 const isUser = m.role === 'user' && !isCompressed;
-                const sibling = siblingInfo.get(m.id) ?? null;
-                const canSwap = !!sibling && sibling.total > 1;
                 const isEditing = editingId === m.id;
-                const isCopied = copiedId === m.id;
                 // The empty assistant node is the streaming slot: it stays
                 // unrendered until the first delta arrives (a slim thinking
                 // row shows at the end of the list instead).
@@ -501,186 +532,32 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 if (isPendingReply) return null;
                 const isStreaming =
                   !isUser && !isCompressed && isLoading && m.id === lastMessage?.id;
+                const sibling = siblingInfo.get(m.id) ?? null;
 
                 return (
-                  <React.Fragment key={m.id}>
-                    {isCompressed && (
-                      <div className="message-enter flex items-center gap-3 w-full my-3">
-                        <div className="flex-1 h-px bg-amber-500/30" />
-                        <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-400/90 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
-                          <Shrink className="w-3 h-3" />
-                          Compressed · {m.compressedCount} messages
-                        </span>
-                        <div className="flex-1 h-px bg-amber-500/30" />
-                      </div>
-                    )}
-                    <div
-                      className={`message-enter group flex gap-4 items-start ${
-                        isUser ? 'justify-end' : 'justify-start'
-                      }`}
-                      onContextMenu={(e) => {
-                        if (isEditing) return;
-                        e.preventDefault();
-                        setMsgMenu({
-                          id: m.id,
-                          x: Math.min(e.clientX, window.innerWidth - 190),
-                          y: Math.min(e.clientY, window.innerHeight - 260),
-                        });
-                      }}
-                    >
-                      <div
-                        className={`relative flex flex-col items-start ${
-                          isEditing ? 'w-full max-w-[90%]' : 'max-w-[85%]'
-                        }`}
-                      >
-                        {m.isCheckpoint && !isCompressed && (
-                          <div className={`flex items-center gap-1 text-[10px] font-medium text-sky-400 mb-1 ${isUser ? 'self-end mr-1' : 'ml-1'}`}>
-                            <Bookmark className="w-3 h-3 fill-current" />
-                            <span>{m.checkpointLabel || 'Checkpoint'}</span>
-                          </div>
-                        )}
-                      {isEditing ? (
-                        <div className="edit-pop-in w-full rounded-2xl px-4 py-3 bg-th-surface border border-th-border-strong">
-                          <textarea
-                            value={editText}
-                            onChange={(e) => setEditText(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Escape') cancelEdit();
-                              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                                e.preventDefault();
-                                commitEdit(m);
-                              }
-                            }}
-                            rows={3}
-                            autoFocus
-                            className="w-full bg-transparent text-th-text text-sm resize-none focus:outline-none"
-                          />
-                          <div className="flex justify-end gap-2 mt-2">
-                            <button
-                              onClick={cancelEdit}
-                              className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer no-drag"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              onClick={() => commitEdit(m)}
-                              className="px-3 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors cursor-pointer no-drag"
-                            >
-                              Save &amp; Submit
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          onClick={
-                            isUser
-                              ? () => {
-                                  if (isLoading) return;
-                                  // Let a text selection finish instead of
-                                  // treating the release as an edit click.
-                                  const selection = window.getSelection();
-                                  if (selection && !selection.isCollapsed) return;
-                                  startEdit(m);
-                                }
-                              : undefined
-                          }
-                          title={isUser ? 'Click to edit' : undefined}
-                          className={`selectable-text text-sm whitespace-pre-wrap break-words transition-all duration-150 ${
-                            isUser
-                              ? 'bg-th-user text-th-user-text rounded-3xl px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:brightness-110'
-                              : isCompressed
-                                ? 'bg-th-surface/45 border border-th-border-subtle rounded-2xl px-4 py-3 text-th-text leading-[1.7] shadow-xs'
-                                : 'text-th-text leading-[1.75] min-h-[44px]'
-                          }`}
-                        >
-                          {isUser ? (
-                            m.content
-                          ) : (
-                            <MarkdownContent
-                              content={m.content}
-                              className="break-words"
-                              streaming={isStreaming}
-                            />
-                          )}
-                        </div>
-                      )}
-
-                      {/* Hover actions */}
-                      {!isEditing && m.content && (
-                        <div
-                          className={`absolute top-full mt-1.5 flex items-center gap-0.5 opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 ease-out ${
-                            isUser ? 'right-1' : 'left-1'
-                          }`}
-                        >
-                          {canSwap && (
-                            <div className="flex items-center gap-0.5 mr-1 pr-1.5 border-r border-th-border">
-                              <ActionButton
-                                onClick={() => onChangeVariant?.(m.id, -1)}
-                                title="Previous branch"
-                              >
-                                <ChevronLeft className="w-3.5 h-3.5" />
-                              </ActionButton>
-                              <span className="text-[11px] font-mono text-th-muted px-0.5 select-none">
-                                {sibling!.index + 1}/{sibling!.total}
-                              </span>
-                              <ActionButton
-                                onClick={() => onChangeVariant?.(m.id, 1)}
-                                title="Next branch"
-                              >
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </ActionButton>
-                            </div>
-                          )}
-
-                          <ActionButton
-                            onClick={() => handleCopy(m.id, m.content)}
-                            title={isCopied ? 'Copied' : 'Copy'}
-                          >
-                            {isCopied ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </ActionButton>
-
-                          {isUser ? (
-                            <ActionButton onClick={() => startEdit(m)} title="Edit">
-                              <Pencil className="w-3.5 h-3.5" />
-                            </ActionButton>
-                          ) : !isCompressed ? (
-                            <ActionButton
-                              onClick={() => onRegenerate?.(m.id)}
-                              title="Regenerate (creates a branch)"
-                              disabled={isLoading}
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            </ActionButton>
-                          ) : null}
-
-                          <ActionButton
-                            onClick={() => openForkDialog(m.id)}
-                            title="Fork to new chat"
-                            disabled={isLoading}
-                          >
-                            <GitFork className="w-3.5 h-3.5" />
-                          </ActionButton>
-
-                          {!isCompressed && (
-                            <ActionButton
-                              onClick={() => onToggleCheckpoint?.(m.id)}
-                              title={m.isCheckpoint ? 'Remove checkpoint' : 'Save checkpoint'}
-                              disabled={isLoading}
-                            >
-                              <Bookmark
-                                className={`w-3.5 h-3.5 ${m.isCheckpoint ? 'text-sky-400 fill-current' : ''}`}
-                              />
-                            </ActionButton>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  </React.Fragment>
+                  <MessageRow
+                    key={m.id}
+                    m={m}
+                    siblingIndex={sibling?.index ?? null}
+                    siblingTotal={sibling?.total ?? 1}
+                    isStreaming={isStreaming}
+                    isLoading={isLoading}
+                    isEditing={isEditing}
+                    // Only the row being edited receives live text, so
+                    // keystrokes don't invalidate every other row's memo.
+                    editText={isEditing ? editText : ''}
+                    isCopied={copiedId === m.id}
+                    onEditTextChange={handleEditTextChange}
+                    onStartEdit={startEdit}
+                    onCancelEdit={cancelEdit}
+                    onCommitEdit={commitEdit}
+                    onCopy={handleCopy}
+                    onOpenFork={openForkDialog}
+                    onChangeVariant={stableChangeVariant}
+                    onRegenerate={stableRegenerate}
+                    onToggleCheckpoint={stableToggleCheckpoint}
+                    onContextMenu={handleRowContextMenu}
+                  />
                 );
               })
             )}
@@ -894,20 +771,24 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           );
         })()}
 
-      <BranchDiagram
-        isOpen={diagramOpen}
-        onClose={() => onDiagramOpenChange(false)}
-        messages={tree}
-        activePathIds={activePathIds}
-        conversationTitle={conversationTitle}
-        onSelectBranch={(id) => onSelectBranch?.(id)}
-        onForkToNewChat={(id, customName) => {
-          onForkBranch?.(id, customName);
-          onDiagramOpenChange(false);
-        }}
-        onToggleCheckpoint={onToggleCheckpoint}
-        onNotify={onNotify}
-      />
+      {diagramOpen && (
+        <Suspense fallback={null}>
+          <BranchDiagram
+            isOpen={diagramOpen}
+            onClose={() => onDiagramOpenChange(false)}
+            messages={tree}
+            activePathIds={activePathIds}
+            conversationTitle={conversationTitle}
+            onSelectBranch={(id) => onSelectBranch?.(id)}
+            onForkToNewChat={(id, customName) => {
+              onForkBranch?.(id, customName);
+              onDiagramOpenChange(false);
+            }}
+            onToggleCheckpoint={onToggleCheckpoint}
+            onNotify={onNotify}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

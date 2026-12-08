@@ -213,7 +213,7 @@ function mergeSystemRoles(saved: SystemRole[] | undefined): SystemRole[] {
  * Normalizes settings loaded from disk (either backend): fills in fields that
  * older versions did not persist and migrates the legacy globalSystemPrompt.
  */
-function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings {
+export function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings {
   const settings: Partial<LegacySettings> = { ...(raw || {}) };
 
   if (!Array.isArray(settings.systemRoles)) {

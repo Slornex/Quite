@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 
 interface ModalProps {
-  /** Called when the backdrop is clicked. Omit to disable backdrop dismissal. */
+  /** Called when the backdrop is clicked or Escape is pressed. Omit to disable dismissal. */
   onClose?: () => void;
   children: React.ReactNode;
   /** Extra classes for the centered panel (width, max-height, etc.). */
@@ -12,9 +12,17 @@ interface ModalProps {
   zIndex?: number;
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+
+// Stack of mounted modals so Escape/focus-trap only apply to the topmost one.
+const modalStack: symbol[] = [];
+
 /**
- * Shared modal scaffolding: dimmed backdrop + centered card. Replaces the
- * backdrop/panel boilerplate that was copy-pasted across every dialog.
+ * Shared modal scaffolding: dimmed backdrop + centered card with dialog
+ * semantics — Escape/backdrop dismissal, initial focus, and a Tab focus trap.
+ * Replaces the backdrop/panel boilerplate that was copy-pasted across every
+ * dialog.
  */
 export const Modal: React.FC<ModalProps> = ({
   onClose,
@@ -22,17 +30,71 @@ export const Modal: React.FC<ModalProps> = ({
   panelClassName = '',
   backdropClassName = '',
   zIndex = 50,
-}) => (
-  <div
-    className={`fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 ${backdropClassName}`}
-    style={{ zIndex }}
-    onClick={onClose}
-  >
+}) => {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+
+    const id = Symbol('modal');
+    modalStack.push(id);
+    const isTopmost = () => modalStack[modalStack.length - 1] === id;
+
+    // Move focus into the dialog so keyboard users land inside it.
+    const first = panel.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? panel).focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isTopmost()) return;
+      if (e.key === 'Escape') {
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      // Minimal focus trap: keep Tab cycling inside the panel.
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (el) => el.offsetParent !== null || el === document.activeElement
+      );
+      if (items.length === 0) return;
+      const firstEl = items[0];
+      const lastEl = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey && (active === firstEl || !panel.contains(active))) {
+        e.preventDefault();
+        lastEl.focus();
+      } else if (!e.shiftKey && (active === lastEl || !panel.contains(active))) {
+        e.preventDefault();
+        firstEl.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      const i = modalStack.indexOf(id);
+      if (i !== -1) modalStack.splice(i, 1);
+    };
+  }, []);
+
+  return (
     <div
-      className={`bg-th-panel border border-th-border rounded-2xl shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200 ${panelClassName}`}
-      onClick={(e) => e.stopPropagation()}
+      className={`fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 ${backdropClassName}`}
+      style={{ zIndex }}
+      onClick={onClose}
     >
-      {children}
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className={`bg-th-panel border border-th-border rounded-2xl shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200 outline-none ${panelClassName}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {children}
+      </div>
     </div>
-  </div>
-);
+  );
+};
