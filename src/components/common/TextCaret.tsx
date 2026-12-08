@@ -18,6 +18,9 @@ const MIRROR_PROPS = [
   'textIndent', 'textTransform', 'tabSize', 'textAlign', 'direction',
 ] as const;
 
+/** Rendered caret height as a fraction of the line height. */
+const CARET_HEIGHT_RATIO = 0.7;
+
 interface CaretTarget {
   x: number;
   y: number;
@@ -44,7 +47,10 @@ function measureCaret(el: HTMLInputElement | HTMLTextAreaElement): CaretTarget |
       rect.top +
       parseFloat(style.borderTopWidth) +
       parseFloat(style.paddingTop);
-    return { x: left - el.scrollLeft, y: top - el.scrollTop, h: caretHeight(style) };
+    const h = caretHeight(style);
+    // Center the shorter caret within the line box.
+    const y = top - el.scrollTop + (h * (1 - CARET_HEIGHT_RATIO)) / 2;
+    return { x: left - el.scrollLeft, y, h };
   }
 
   const style = getComputedStyle(el);
@@ -89,10 +95,11 @@ function measureCaret(el: HTMLInputElement | HTMLTextAreaElement): CaretTarget |
 
   const h = caretHeight(style);
   const x = rect.left + (markerRect.left - divRect.left) - el.scrollLeft;
+  // Center the shorter caret within the marker's line box.
   const y =
     rect.top +
     (markerRect.top - divRect.top) +
-    (markerRect.height - h) / 2 -
+    (markerRect.height - h * CARET_HEIGHT_RATIO) / 2 -
     el.scrollTop;
   return { x, y, h };
 }
@@ -194,8 +201,7 @@ export const TextCaret: React.FC = () => {
           const sx = 1 + stretch.current * 0.4;
           el.style.opacity = '1';
           el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleX(${sx.toFixed(3)}) scaleY(${s.toFixed(3)})`;
-          // Decrease base height: use 70% of line-height
-          el.style.height = `${c.h * 0.7}px`;
+          el.style.height = `${c.h * CARET_HEIGHT_RATIO}px`;
         } else {
           current.current = null;
           stretch.current = 0;
