@@ -150,6 +150,23 @@ export default function App() {
     return () => document.removeEventListener('click', handleLinkClick);
   }, []);
 
+  // When the sidebar closes while one of its fields holds focus (search,
+  // rename), hand focus to the composer — the aside stays mounted but
+  // invisible, so without this the caret appears lost.
+  const prevSidebarOpenRef = useRef(isSidebarOpen);
+  useEffect(() => {
+    const wasOpen = prevSidebarOpenRef.current;
+    prevSidebarOpenRef.current = isSidebarOpen;
+    if (!wasOpen || isSidebarOpen) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (!active?.closest?.('[data-sidebar]')) return;
+    if (isSettingsOpen || diagramOpen || isModalOpen()) {
+      active.blur();
+      return;
+    }
+    (document.querySelector('[data-chat-input]') as HTMLElement | null)?.focus();
+  }, [isSidebarOpen, isSettingsOpen, diagramOpen]);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const sc = { ...defaultShortcuts, ...(settings.shortcuts || {}) };
@@ -186,7 +203,22 @@ export default function App() {
 
       if (matchShortcut(e, sc.toggleSidebar)) {
         e.preventDefault();
+        // Closing while a sidebar field (search/rename) holds focus would
+        // strand the caret on a hidden input — hand it to the composer.
+        const active = document.activeElement as HTMLElement | null;
+        const focusInSidebar = !!active?.closest?.('[data-sidebar]');
         setIsSidebarOpen((v) => !v);
+        if (
+          isSidebarOpen &&
+          focusInSidebar &&
+          !isSettingsOpen &&
+          !diagramOpen &&
+          !isModalOpen()
+        ) {
+          requestAnimationFrame(() => {
+            (document.querySelector('[data-chat-input]') as HTMLElement | null)?.focus();
+          });
+        }
         return;
       }
 
@@ -332,6 +364,7 @@ export default function App() {
     isSettingsOpen,
     diagramOpen,
     isCompact,
+    isSidebarOpen,
     handleNewChat,
     activePath,
     activeConversation,

@@ -266,6 +266,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
       <aside
+        data-sidebar
         style={{ width: isOpen ? `${drawerWidth}px` : '0px' }}
         className={`bg-th-sidebar overflow-visible select-none text-th-text-2 transition-[width,opacity,transform] ease-in-out ${
           isResizing ? 'duration-0 select-none' : 'duration-300'
