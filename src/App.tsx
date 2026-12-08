@@ -139,7 +139,7 @@ export default function App() {
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
   const [updatedModal, setUpdatedModal] = useState<{ version: string; notes: string } | null>(null);
-  const [appVersion, setAppVersion] = useState<string>('1.2.0');
+  const [appVersion, setAppVersion] = useState<string>(__APP_VERSION__);
   const [updateState, setUpdateState] = useState<AppUpdateState>({ status: 'idle' });
   const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
 
@@ -149,7 +149,7 @@ export default function App() {
     const updater = window.electronAPI?.updater;
 
     const initVersion = async () => {
-      const currentVersion = updater ? await updater.getVersion().catch(() => '1.2.0') : '1.2.0';
+      const currentVersion = updater ? await updater.getVersion().catch(() => __APP_VERSION__) : __APP_VERSION__;
       if (!active) return;
       setAppVersion(currentVersion);
 

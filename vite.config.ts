@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron';
 import renderer from 'vite-plugin-electron-renderer';
 import path from 'path';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const { version: appVersion } = require('./package.json') as { version: string };
 
 /**
  * Dev-only same-origin proxy for AI endpoints. Browser previews are subject to
@@ -96,6 +100,9 @@ export default defineConfig({
     renderer(),
     localAiProxy(),
   ],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
