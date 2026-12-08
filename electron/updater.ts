@@ -3,6 +3,7 @@ import electronUpdater from 'electron-updater';
 import path from 'path';
 import fs from 'fs';
 import { Readable, Transform } from 'stream';
+import { spawn } from 'child_process';
 import { pipeline } from 'stream/promises';
 import {
   compareVersions,
@@ -309,7 +310,13 @@ ipcMain.handle('updater:install', async () => {
     return;
   }
   if (updaterState.mode === 'fallback' && updaterState.downloadedFilePath) {
-    await shell.openPath(updaterState.downloadedFilePath);
+    // Run the NSIS installer silently: /S skips the wizard, customInit in
+    // installer.nsh restores $INSTDIR from the registry (current install
+    // path), and the clean-install page never runs so user data survives.
+    spawn(updaterState.downloadedFilePath, ['/S'], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref();
     app.quit();
   }
 });
