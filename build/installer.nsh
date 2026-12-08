@@ -117,17 +117,12 @@
 !macroend
 
 ; -----------------------------------------------------------------------------
-; 6. Uninstaller Cleanup (Silent, no popups)
+; 6. Uninstaller Cleanup
+;
+; IMPORTANT: do NOT delete $APPDATA\Quite / $LOCALAPPDATA here. The NSIS
+; installer runs this uninstaller on every update, so wiping userData erased
+; all chats and settings on each upgrade. User data is only removed when the
+; user explicitly checks "Clean installation" during setup (section 3).
 ; -----------------------------------------------------------------------------
 !macro customUnInstall
-  SetShellVarContext current
-  RMDir /r "$APPDATA\quite"
-  RMDir /r "$APPDATA\Quite"
-  RMDir /r "$LOCALAPPDATA\quite"
-  RMDir /r "$LOCALAPPDATA\Quite"
-  RMDir /r "$LOCALAPPDATA\quite-updater"
-  RMDir /r "$LOCALAPPDATA\Quite-updater"
-  ${if} $installMode == "all"
-    SetShellVarContext all
-  ${endif}
 !macroend

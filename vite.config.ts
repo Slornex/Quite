@@ -9,6 +9,25 @@ const require = createRequire(import.meta.url);
 const { version: appVersion } = require('./package.json') as { version: string };
 
 /**
+ * vite-plugin-electron injects `platform: "node"` (a Rolldown-only option)
+ * into the electron sub-builds. On rollup-based Vite it is forwarded into
+ * `build.rollupOptions`, where Vite warns "Unknown input options: platform".
+ * The key is meaningless to Rollup, so strip it during config resolution.
+ */
+function stripRolldownPlatform(): Plugin {
+  return {
+    name: 'quite-strip-rolldown-platform',
+    config(config) {
+      const rollupOptions = (config.build as { rollupOptions?: Record<string, unknown> })
+        ?.rollupOptions;
+      if (rollupOptions && 'platform' in rollupOptions) {
+        delete rollupOptions.platform;
+      }
+    },
+  };
+}
+
+/**
  * Dev-only same-origin proxy for AI endpoints. Browser previews are subject to
  * CORS, and local OpenAI-compatible servers commonly reject the preflight, so
  * the dev server forwards requests from Node instead. Electron uses its own
@@ -73,6 +92,7 @@ export default defineConfig({
       {
         entry: 'electron/main.ts',
         vite: {
+          plugins: [stripRolldownPlatform()],
           build: {
             outDir: 'dist-electron',
           },
@@ -84,6 +104,7 @@ export default defineConfig({
           options.reload();
         },
         vite: {
+          plugins: [stripRolldownPlatform()],
           build: {
             outDir: 'dist-electron',
             // Sandboxed preload scripts cannot use ES modules, so emit CJS
