@@ -1,13 +1,15 @@
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { defaultShortcuts, matchShortcut } from './services/shortcuts';
+import { runEscape } from './services/escape';
 import { applyTheme, applyUiPreferences } from './services/themes';
 import { branchToNode, exportFileName, saveTextFile, toMarkdown } from './services/export';
+import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from './services/storage';
 import { useChat } from './hooks/useChat';
 import { useUpdater } from './hooks/useUpdater';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/chat/ChatArea';
 import { MarkdownContent } from './components/markdown/MarkdownContent';
-import { Modal } from './components/common/Modal';
+import { Modal, isModalOpen } from './components/common/Modal';
 import { Toast } from './components/common/Toast';
 import { TextCaret } from './components/common/TextCaret';
 import { ThemedTooltip } from './components/common/ThemedTooltip';
@@ -37,6 +39,11 @@ export default function App() {
   const [diagramOpen, setDiagramOpen] = useState<boolean>(false);
   const [systemRoleMenuOpen, setSystemRoleMenuOpen] = useState<boolean>(false);
 
+  // Recently-viewed chats, so Escape can act as "back" when no overlay
+  // claims it.
+  const chatHistoryRef = useRef<string[]>([]);
+  const prevActiveIdRef = useRef<string | null>(null);
+
   const chat = useChat({
     onOpenSettings: useCallback(() => setIsSettingsOpen(true), []),
   });
@@ -45,6 +52,7 @@ export default function App() {
     activeId,
     setActiveId,
     settings,
+    setSettings,
     input,
     setInput,
     isLoading,
@@ -95,6 +103,12 @@ export default function App() {
     applyUiPreferences(settings);
   }, [settings.theme, settings.themeMode, settings.fontFamily, settings.highContrastText, settings.smoothCursor]);
 
+  // Apply chat layout scales via CSS variables
+  useEffect(() => {
+    document.documentElement.style.setProperty('--text-scale', (settings.textSizeScale ?? DEFAULT_TEXT_SIZE_SCALE).toString());
+    document.documentElement.style.setProperty('--width-scale', (settings.messageWidthScale ?? DEFAULT_MESSAGE_WIDTH_SCALE).toString());
+  }, [settings.textSizeScale, settings.messageWidthScale]);
+
   // Track compact (narrow window) mode: below the breakpoint the sidebar
   // becomes an overlay drawer so the chat keeps the full width.
   useEffect(() => {
@@ -102,6 +116,14 @@ export default function App() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Track chat switches for the Escape "back" action.
+  useEffect(() => {
+    if (prevActiveIdRef.current && prevActiveIdRef.current !== activeId) {
+      chatHistoryRef.current.push(prevActiveIdRef.current);
+    }
+    prevActiveIdRef.current = activeId;
+  }, [activeId]);
 
   // 'auto' mode follows live OS light/dark switches too.
   useEffect(() => {
@@ -142,15 +164,36 @@ export default function App() {
         !!target?.closest?.('input, textarea, [contenteditable="true"]') &&
         !target?.closest?.('[data-chat-input]');
 
+      // Escape is the app's universal "back": the topmost registered layer
+      // (menu, popover, map, settings sub-state) consumes it first; when
+      // nothing claims it, return to the previously viewed chat.
+      if (e.key === 'Escape') {
+        const inField = !!target?.closest?.(
+          'input, textarea, select, [contenteditable="true"]'
+        );
+        if (runEscape(e)) return;
+        if (inField || isSettingsOpen || diagramOpen || isModalOpen()) return;
+        const hist = chatHistoryRef.current;
+        while (hist.length) {
+          const id = hist.pop();
+          if (id && id !== activeId && conversations.some((c) => c.id === id)) {
+            setActiveId(id);
+            break;
+          }
+        }
+        return;
+      }
+
       if (matchShortcut(e, sc.toggleSidebar)) {
         e.preventDefault();
         setIsSidebarOpen((v) => !v);
         return;
       }
 
-      // Focus the message box (toggle in / out).
+      // Focus the message box (toggle in / out). Skipped while the map is
+      // open — its own search shortcut owns bare keys like "/" then.
       if (matchShortcut(e, sc.focusInput)) {
-        if (typingElsewhere) return;
+        if (typingElsewhere || diagramOpen) return;
         const el = document.querySelector(
           '[data-chat-input]'
         ) as HTMLTextAreaElement | null;
@@ -181,6 +224,18 @@ export default function App() {
         if (isSettingsOpen) return;
         e.preventDefault();
         setDiagramOpen((v) => !v);
+        return;
+      }
+
+      if (matchShortcut(e, sc.compactMode)) {
+        e.preventDefault();
+        void window.electronAPI
+          ?.toggleCompactMode?.()
+          .then((active) => {
+            window.dispatchEvent(
+              new CustomEvent('quite:compact-mode', { detail: Boolean(active) })
+            );
+          });
         return;
       }
 
@@ -426,6 +481,21 @@ export default function App() {
           onToggleCheckpoint={handleToggleCheckpoint}
           onAbort={handleAbortStream}
           onNotify={(type, msg) => addToast(type, msg)}
+          textSizeScale={settings.textSizeScale ?? 1.1}
+          messageWidthScale={settings.messageWidthScale ?? 1.0}
+          mapSearchShortcut={
+            settings.shortcuts?.focusMapSearch ?? defaultShortcuts.focusMapSearch
+          }
+          onTextSizeScaleChange={(value) => {
+            const newSettings = { ...settings, textSizeScale: value };
+            setSettings(newSettings);
+            chat.handleSaveSettings(newSettings);
+          }}
+          onMessageWidthScaleChange={(value) => {
+            const newSettings = { ...settings, messageWidthScale: value };
+            setSettings(newSettings);
+            chat.handleSaveSettings(newSettings);
+          }}
         />
       </main>
 

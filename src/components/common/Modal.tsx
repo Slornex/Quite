@@ -18,6 +18,9 @@ const FOCUSABLE =
 // Stack of mounted modals so Escape/focus-trap only apply to the topmost one.
 const modalStack: symbol[] = [];
 
+/** True while any Modal is mounted (used by App's Escape "back" fallback). */
+export const isModalOpen = () => modalStack.length > 0;
+
 /**
  * Shared modal scaffolding: dimmed backdrop + centered card with dialog
  * semantics — Escape/backdrop dismissal, initial focus, and a Tab focus trap.
@@ -51,6 +54,9 @@ export const Modal: React.FC<ModalProps> = ({
       if (!isTopmost()) return;
       if (e.key === 'Escape') {
         onCloseRef.current?.();
+        // Fully consume the key so App's global Escape handler doesn't
+        // additionally trigger its "back" fallback under the modal.
+        e.stopPropagation();
         return;
       }
       if (e.key !== 'Tab') return;

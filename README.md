@@ -54,12 +54,13 @@ This README documents how the app actually works — the architecture, the data 
 ## Highlights
 
 - **Branching conversations** — messages form a tree via `parentId`; edit or regenerate any message to fork a new branch while the original is preserved (`src/services/branches.ts`).
-- **Branch map** — an interactive SVG visualization of the whole conversation tree with pan/zoom, keyboard panning, node dragging, and JSON/Markdown export (`src/components/chat/BranchDiagram.tsx`).
+- **Branch map** — an interactive SVG visualization of the whole conversation tree with pan/zoom, keyboard panning, node dragging, full-map search with glowing matches, a minimap, and JSON/Markdown export (`src/components/chat/BranchDiagram.tsx`).
 - **Compression & checkpoints** — long conversations are summarized into checkpoint messages; subsequent requests only send new messages since the last checkpoint (`buildContextForAI` in `src/services/branches.ts`).
 - **10 theme families** — each ships dark and light variants resolved from `auto`/`dark`/`light` mode: Obsidian, Graphite, Aurora, Paper, Breeze, Forest, Snow (`src/services/themes.ts`).
 - **Multiple AI endpoints** — OpenAI-compatible `/chat/completions` endpoints with per-endpoint model lists and API keys (`src/services/ai.ts`).
 - **Streaming** — token-by-token responses through the Electron main process, with a `/__quite_proxy` Vite fallback for browser dev (`src/services/ai.ts`, `electron/ai.ts`, `vite.config.ts`).
 - **Custom system roles, keyboard shortcuts, smooth text caret** — all user-configurable (`src/services/shortcuts.ts`, `src/components/common/TextCaret.tsx`).
+- **Compact mode & universal Escape** — `Ctrl+L` (rebindable) snaps the window to a minimal right-docked strip and back; Escape walks back one layer at a time — popover, menu, map, settings — then to the previous chat (`src/services/escape.ts`).
 - **Automatic in-app updates** — silent startup check via `electron-updater`, with a GitHub Releases fallback that downloads the installer with live progress (`electron/updater.ts`).
 
 ## Architecture
@@ -69,7 +70,7 @@ Quite is an Electron app with three layers:
 ```
 ┌─────────────────────────────────────────────────┐
 │ Renderer (React 19 + Vite + Tailwind v4)        │
-│   src/App.tsx — all app state & orchestration    │
+│   src/App.tsx + hooks/useChat.ts — app state & orchestration │
 │   src/components/** — UI                         │
 │   src/services/** — storage, AI, themes, etc.    │
 ├─────────────────────────────────────────────────┤
@@ -204,7 +205,7 @@ This keeps the bundle small and guarantees output matches the theme system.
 
 - **Settings** — `src/components/settings/SettingsModal.tsx` + `tabs/*`: endpoints/providers, compression, appearance, system roles, shortcuts, about/updates. Every change flows through `saveSettings()` → `settings-save` IPC.
 - **System roles** — built-in read-only presets plus user clones (`src/types` + settings tabs); `App.tsx` injects the active role's prompt as the system message.
-- **Shortcuts** — `src/services/shortcuts.ts` defines 12 rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
+- **Shortcuts** — `src/services/shortcuts.ts` defines 14 rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
 - **Caret** — `src/components/common/TextCaret.tsx` is a Neovide-style animated caret that mirrors the real caret position via a hidden mirror div; gated by `settings.smoothCursor` (`html[data-smooth-caret]` in `index.css`).
 
 ## Auto-updates

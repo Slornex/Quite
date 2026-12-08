@@ -1078,6 +1078,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     activeId,
     setActiveId,
     settings,
+    setSettings,
     input,
     setInput,
     isLoading,

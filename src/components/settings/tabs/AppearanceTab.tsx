@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast, MousePointer2 } from 'lucide-react';
+import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast, MousePointer2, ZoomIn, Minimize, RotateCcw } from 'lucide-react';
 import { FontId, ThemeId, ThemeMode } from '../../../types';
 import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
+import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../../services/storage';
 import { useDismissable } from '../../../hooks/useToasts';
 
 interface AppearanceTabProps {
@@ -10,11 +11,15 @@ interface AppearanceTabProps {
   fontFamily?: FontId;
   highContrastText?: boolean;
   smoothCursor?: boolean;
+  textSizeScale?: number;
+  messageWidthScale?: number;
   onThemeSelect: (themeId: ThemeId) => void;
   onThemeModeSelect: (mode: ThemeMode) => void;
   onFontSelect: (fontId: FontId) => void;
   onHighContrastToggle: (enabled: boolean) => void;
   onSmoothCursorToggle: (enabled: boolean) => void;
+  onTextSizeScaleChange: (value: number) => void;
+  onMessageWidthScaleChange: (value: number) => void;
 }
 
 const MODES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
@@ -29,11 +34,15 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   fontFamily = 'default',
   highContrastText = false,
   smoothCursor = true,
+  textSizeScale = DEFAULT_TEXT_SIZE_SCALE,
+  messageWidthScale = DEFAULT_MESSAGE_WIDTH_SCALE,
   onThemeSelect,
   onThemeModeSelect,
   onFontSelect,
   onHighContrastToggle,
   onSmoothCursorToggle,
+  onTextSizeScaleChange,
+  onMessageWidthScaleChange,
 }) => {
   // Every theme has a dark and a light variant — previews show the variant
   // that the current mode setting resolves to.
@@ -222,6 +231,80 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
             }`}
           />
         </button>
+      </div>
+
+      {/* Text size scale */}
+      <div className="flex flex-col gap-2 bg-th-panel border border-th-border rounded-xl px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Type className="w-4 h-4 text-th-muted shrink-0" />
+            <div>
+              <p className="text-sm text-th-text font-medium">Text size</p>
+              <p className="text-[11px] text-th-faint mt-0.5">
+                Scale chat message text size ({Math.round(textSizeScale * 100)}%)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono text-th-muted">{Math.round(textSizeScale * 100)}%</span>
+            {textSizeScale !== 1.1 && (
+              <button
+                type="button"
+                onClick={() => onTextSizeScaleChange(1.1)}
+                title="Reset to default (110%)"
+                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          type="range"
+          min="0.8"
+          max="1.5"
+          step="0.01"
+          value={textSizeScale}
+          onChange={(e) => onTextSizeScaleChange(parseFloat(e.target.value))}
+          className="w-full h-1.5 bg-th-elevated rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-th-cta [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-out [&::-webkit-slider-thumb]:hover:bg-th-cta-hover"
+        />
+      </div>
+
+      {/* Message width scale */}
+      <div className="flex flex-col gap-2 bg-th-panel border border-th-border rounded-xl px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Minimize className="w-4 h-4 text-th-muted shrink-0" />
+            <div>
+              <p className="text-sm text-th-text font-medium">Message width</p>
+              <p className="text-[11px] text-th-faint mt-0.5">
+                Scale message width limits ({Math.round(messageWidthScale * 100)}%)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-mono text-th-muted">{Math.round(messageWidthScale * 100)}%</span>
+            {messageWidthScale !== 1.0 && (
+              <button
+                type="button"
+                onClick={() => onMessageWidthScaleChange(1.0)}
+                title="Reset to default (100%)"
+                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          type="range"
+          min="0.7"
+          max="1.3"
+          step="0.01"
+          value={messageWidthScale}
+          onChange={(e) => onMessageWidthScaleChange(parseFloat(e.target.value))}
+          className="w-full h-1.5 bg-th-elevated rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-th-cta [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-out [&::-webkit-slider-thumb]:hover:bg-th-cta-hover"
+        />
       </div>
 
       {/* Theme picker — each theme has dark + light variants picked by mode */}

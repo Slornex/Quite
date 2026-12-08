@@ -65,6 +65,7 @@ const api: ElectronAPI = {
   openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
   saveFile: (opts) => ipcRenderer.invoke('app:save-file', opts),
   setTitleBarTheme: (payload) => ipcRenderer.send('app:set-theme', payload),
+  toggleCompactMode: () => ipcRenderer.invoke('window:toggle-compact'),
   updater: {
     getVersion: () => ipcRenderer.invoke('updater:get-version'),
     checkForUpdates: (silent = false) => ipcRenderer.invoke('updater:check', silent),

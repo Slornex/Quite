@@ -10,13 +10,19 @@ import {
   GitFork,
   Network,
   Shrink,
+  PictureInPicture2,
   Bookmark,
   Loader2,
   Square,
+  MoreVertical,
+  Type,
+  Minimize,
 } from 'lucide-react';
 import { ChatMessage, ModelGroup, SystemRole } from '../../types';
 import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../../services/branches';
+import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../services/storage';
 import { MessageRow } from './MessageRow';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
 // The branch map is heavy (SVG layout + pan/zoom) and rarely opened, so it
@@ -63,6 +69,11 @@ interface ChatAreaProps {
   isCompressing?: boolean;
   onToggleCheckpoint?: (messageId: string) => void;
   onNotify?: (type: 'success' | 'info' | 'warn' | 'error', text: string) => void;
+  textSizeScale?: number;
+  messageWidthScale?: number;
+  mapSearchShortcut?: string;
+  onTextSizeScaleChange?: (value: number) => void;
+  onMessageWidthScaleChange?: (value: number) => void;
 }
 
 const LOADING_WORDS = [
@@ -149,6 +160,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   isCompressing = false,
   onToggleCheckpoint,
   onNotify,
+  textSizeScale = DEFAULT_TEXT_SIZE_SCALE,
+  messageWidthScale = DEFAULT_MESSAGE_WIDTH_SCALE,
+  mapSearchShortcut,
+  onTextSizeScaleChange,
+  onMessageWidthScaleChange,
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -156,6 +172,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const scrollRaf = useRef<number | null>(null);
   const conversationKeyRef = useRef<string>('');
   const [showScrollButton, setShowScrollButton] = useState(false);
+  // True for the two frames after a conversation switch: bubbles render
+  // with real sizes so scrollHeight is accurate for the jump to the end.
+  const [isSettling, setIsSettling] = useState(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -163,6 +182,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
   const [msgMenu, setMsgMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const msgMenuRef = useRef<HTMLDivElement>(null);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
+  const [compactMode, setCompactMode] = useState(false);
+  const topMenuRef = useRef<HTMLDivElement>(null);
+
+  // Keep the menu label in sync whether compact mode was toggled from the
+  // menu or via the configurable keyboard shortcut in App.
+  useEffect(() => {
+    const onCompact = (e: Event) =>
+      setCompactMode(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener('quite:compact-mode', onCompact);
+    return () => window.removeEventListener('quite:compact-mode', onCompact);
+  }, []);
 
   // Latest-ref for App-supplied callbacks: keeps their identity stable so
   // memoized MessageRows don't re-render on every streamed frame, while
@@ -281,8 +312,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       const heightDelta = currentHeight - lastHeightRef.current;
       lastHeightRef.current = currentHeight;
       
-      // Track growth rate (pixels per frame)
-      growthRateRef.current = growthRateRef.current * 0.7 + heightDelta * 0.3;
+      // Track growth rate (pixels per frame) - make it more responsive
+      growthRateRef.current = growthRateRef.current * 0.5 + heightDelta * 0.5;
       
       const target = el.scrollHeight - el.clientHeight;
       const delta = target - el.scrollTop;
@@ -292,8 +323,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         return;
       }
       // Follow generation speed: if content is growing fast, scroll faster
-      const baseEase = 0.3;
-      const growthBoost = Math.min(growthRateRef.current * 0.15, 0.5);
+      const baseEase = 0.2;
+      const growthBoost = Math.min(growthRateRef.current * 0.25, 0.7);
       const ease = baseEase + growthBoost;
       el.scrollTop += delta * ease;
       scrollRaf.current = requestAnimationFrame(step);
@@ -312,9 +343,27 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       lastHeightRef.current = 0;
       growthRateRef.current = 0;
       el.scrollTop = el.scrollHeight;
+      // content-visibility bubbles report estimated heights until rendered,
+      // so re-measure once they paint with real sizes, then re-enable skip.
+      setIsSettling(true);
+      requestAnimationFrame(() => {
+        const el2 = scrollRef.current;
+        if (el2) el2.scrollTop = el2.scrollHeight;
+        requestAnimationFrame(() => setIsSettling(false));
+      });
       return;
     }
-    if (stickToBottom.current) followBottom();
+    if (!stickToBottom.current) return;
+    if (isLoading || isCompressing) {
+      // Streaming: glide to keep up with appended tokens.
+      followBottom();
+    } else {
+      // Passive growth (settling heights, late layout): snap instantly so the
+      // view doesn't visibly drift downward after a reload/switch.
+      stopAutoScroll();
+      const el2 = scrollRef.current;
+      if (el2) el2.scrollTop = el2.scrollHeight;
+    }
   }, [messages, isLoading, isCompressing, conversationId]);
 
   useEffect(() => stopAutoScroll, []);
@@ -358,7 +407,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }
   };
 
-  // Close the message context menu on outside click or Escape.
+  // Close the message context menu on outside click; Escape goes through
+  // the shared stack so only the topmost layer reacts.
+  useEscapeClose(!!msgMenu, () => setMsgMenu(null));
   useEffect(() => {
     if (!msgMenu) return;
     const onDown = (e: MouseEvent) => {
@@ -366,16 +417,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         setMsgMenu(null);
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMsgMenu(null);
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [msgMenu]);
+
+  // Close the top menu on outside click; Escape via the shared stack.
+  useEscapeClose(topMenuOpen, () => setTopMenuOpen(false));
+  useEffect(() => {
+    if (!topMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (topMenuRef.current && !topMenuRef.current.contains(e.target as Node)) {
+        setTopMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [msgMenu]);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [topMenuOpen]);
 
   const handleCopy = useCallback(async (id: string, text: string) => {
     try {
@@ -446,34 +503,112 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
-            <button
-              onClick={() => onDiagramOpenChange(true)}
-              title="Open conversation map (Ctrl+M)"
-              aria-label="Open conversation map"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors no-drag cursor-pointer"
-            >
-              <Network className="w-4 h-4" />
-            </button>
+            <div className="relative" ref={topMenuRef}>
+              <button
+                onClick={() => setTopMenuOpen((v) => !v)}
+                title="More options"
+                aria-label="More options"
+                className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors no-drag cursor-pointer"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </button>
 
-            <button
-              onClick={() => onCompress?.()}
-              disabled={isLoading || isCompressing || messages.length === 0}
-              title={
-                isCompressing
-                  ? 'Compressing conversation...'
-                  : messages.length > 0
-                    ? `Compress conversation (~${activeContextTokens.toLocaleString()} tokens in active context)`
-                    : 'Compress conversation into checkpoint'
-              }
-              aria-label="Compress conversation"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-amber-500 hover:bg-th-surface disabled:opacity-35 disabled:pointer-events-none transition-colors no-drag cursor-pointer"
-            >
-              {isCompressing ? (
-                <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
-              ) : (
-                <Shrink className="w-4 h-4" />
+              {topMenuOpen && (
+                <div className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-th-border bg-th-panel shadow-xl z-50 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-150 no-drag">
+                  {/* Conversation map */}
+                  <button
+                    onClick={() => {
+                      onDiagramOpenChange(true);
+                      setTopMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-th-text hover:bg-th-surface transition-colors cursor-pointer no-drag"
+                  >
+                    <Network className="w-4 h-4 text-th-muted shrink-0" />
+                    <span>Conversation map</span>
+                  </button>
+
+                  {/* Compress conversation */}
+                  <button
+                    onClick={() => {
+                      onCompress?.();
+                      setTopMenuOpen(false);
+                    }}
+                    disabled={isLoading || isCompressing || messages.length === 0}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-th-text hover:bg-th-surface disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer no-drag"
+                  >
+                    {isCompressing ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-amber-400 shrink-0" />
+                    ) : (
+                      <Shrink className="w-4 h-4 text-th-muted shrink-0" />
+                    )}
+                    <span>Compress conversation</span>
+                  </button>
+
+                  {/* Compact window mode (toggle) */}
+                  <button
+                    onClick={() => {
+                      void window.electronAPI
+                        ?.toggleCompactMode?.()
+                        .then((active) => {
+                          window.dispatchEvent(
+                            new CustomEvent('quite:compact-mode', {
+                              detail: Boolean(active),
+                            })
+                          );
+                        });
+                      setTopMenuOpen(false);
+                    }}
+                    title="Toggle compact window: min width, full height, right side"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-th-text hover:bg-th-surface transition-colors cursor-pointer no-drag"
+                  >
+                    <PictureInPicture2 className="w-4 h-4 text-th-muted shrink-0" />
+                    <span>{compactMode ? 'Exit compact mode' : 'Compact mode'}</span>
+                  </button>
+
+                  <div className="border-t border-th-border" />
+
+                  {/* Text size slider */}
+                  <div className="px-3 py-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <Type className="w-4 h-4 text-th-muted shrink-0" />
+                        <span className="text-sm text-th-text">Text size</span>
+                      </div>
+                      <span className="text-xs font-mono text-th-muted">{Math.round(textSizeScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.8"
+                      max="1.5"
+                      step="0.01"
+                      value={textSizeScale}
+                      onChange={(e) => onTextSizeScaleChange?.(parseFloat(e.target.value))}
+                      className="w-full h-1.5 bg-th-elevated rounded-lg appearance-none cursor-pointer no-drag [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-th-cta [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-out [&::-webkit-slider-thumb]:hover:bg-th-cta-hover"
+                    />
+                  </div>
+
+                  {/* Message width slider */}
+                  <div className="px-3 py-3 border-t border-th-border">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <Minimize className="w-4 h-4 text-th-muted shrink-0" />
+                        <span className="text-sm text-th-text">Message width</span>
+                      </div>
+                      <span className="text-xs font-mono text-th-muted">{Math.round(messageWidthScale * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0.7"
+                      max="1.3"
+                      step="0.01"
+                      value={messageWidthScale}
+                      onChange={(e) => onMessageWidthScaleChange?.(parseFloat(e.target.value))}
+                      className="w-full h-1.5 bg-th-elevated rounded-lg appearance-none cursor-pointer no-drag [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-th-cta [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-out [&::-webkit-slider-thumb]:hover:bg-th-cta-hover"
+                    />
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
           </div>
         </div>
 
@@ -484,9 +619,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onScroll={handleScroll}
           onWheel={handleWheel}
           onTouchStart={handleWheel}
-          className="flex-1 overflow-y-auto px-6 py-6"
+          className={`flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
         >
-          <div className="w-full max-w-3xl mx-auto space-y-7">
+          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto space-y-8 sm:space-y-10">
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
@@ -547,6 +682,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     // keystrokes don't invalidate every other row's memo.
                     editText={isEditing ? editText : ''}
                     isCopied={copiedId === m.id}
+                    textSizeScale={textSizeScale}
+                    messageWidthScale={messageWidthScale}
                     onEditTextChange={handleEditTextChange}
                     onStartEdit={startEdit}
                     onCancelEdit={cancelEdit}
@@ -609,8 +746,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
         {/* Bottom Typing Area: input card with a connected curved shelf
             holding the model/role pickers underneath. */}
-        <div className="p-4 bg-th-main">
-          <div className="w-full max-w-3xl mx-auto">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 bg-th-main">
+          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
           <div className="relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
             <div className="relative">
               <textarea
@@ -786,6 +923,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             }}
             onToggleCheckpoint={onToggleCheckpoint}
             onNotify={onNotify}
+            searchShortcut={mapSearchShortcut}
           />
         </Suspense>
       )}

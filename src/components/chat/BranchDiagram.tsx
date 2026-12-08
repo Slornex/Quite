@@ -7,12 +7,20 @@ import {
   Maximize2,
   GitFork,
   CornerDownRight,
+  ChevronUp,
+  ChevronDown,
+  Search,
   Bookmark,
   Shrink,
   Download,
 } from 'lucide-react';
 import { ChatMessage } from '../../types';
-import { layoutTree, isCompressionCheckpoint } from '../../services/branches';
+import {
+  layoutTree,
+  isCompressionCheckpoint,
+  type TreeLayoutNode,
+  type TreeLayoutEdge,
+} from '../../services/branches';
 import {
   allBranches,
   branchToNode,
@@ -22,6 +30,8 @@ import {
   toMarkdown,
 } from '../../services/export';
 import { useDismissable } from '../../hooks/useToasts';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
+import { matchShortcut } from '../../services/shortcuts';
 import { ForkDialog } from '../common/ForkDialog';
 
 interface BranchDiagramProps {
@@ -34,6 +44,8 @@ interface BranchDiagramProps {
   onForkToNewChat: (messageId: string, customName?: string) => void;
   onToggleCheckpoint?: (messageId: string) => void;
   onNotify?: (type: 'success' | 'info' | 'warn' | 'error', text: string) => void;
+  /** Rebindable shortcut that focuses the map search box. */
+  searchShortcut?: string;
 }
 
 interface View {
@@ -45,8 +57,283 @@ interface View {
 const clamp = (v: number, min: number, max: number) =>
   Math.min(Math.max(v, min), max);
 
+// Minimap overlay: fixed pixel size, world scaled to fit inside.
+const MINIMAP_W = 190;
+const MINIMAP_H = 128;
+const MINIMAP_PAD = 12;
+
 const roleLabel = (role: ChatMessage['role']) =>
   role === 'user' ? 'You' : role === 'assistant' ? 'Assistant' : 'System';
+
+type DragNodeState = { id: string; dx: number; dy: number; moved: boolean } | null;
+
+/** Committed node offset + live drag delta, shared by edges and nodes. */
+const offsetDelta = (
+  id: string,
+  nodeOffsets: Map<string, { dx: number; dy: number }>,
+  dragNode: DragNodeState,
+  dragSubtreeIds: Set<string> | null
+) => {
+  const committed = nodeOffsets.get(id);
+  const live = dragNode && dragSubtreeIds?.has(id) ? dragNode : null;
+  return {
+    dx: (committed?.dx ?? 0) + (live?.dx ?? 0),
+    dy: (committed?.dy ?? 0) + (live?.dy ?? 0),
+  };
+};
+
+interface MapLayerProps {
+  activePathIds: Set<string>;
+  nodeOffsets: Map<string, { dx: number; dy: number }>;
+  dragNode: DragNodeState;
+  dragSubtreeIds: Set<string> | null;
+  layoutSettled: boolean;
+}
+
+// Memoized so pan/zoom frames (which only change `view`) skip re-rendering
+// every edge and node — by far the heaviest part of the SVG.
+const MapEdges = React.memo(function MapEdges({
+  edges,
+  activePathIds,
+  nodeOffsets,
+  dragNode,
+  dragSubtreeIds,
+  layoutSettled,
+}: MapLayerProps & { edges: TreeLayoutEdge[] }) {
+  return (
+    <>
+      {edges.map((edge) => {
+        const active =
+          activePathIds.has(edge.parentId) && activePathIds.has(edge.childId);
+        // Endpoints follow any committed/live node offsets so connectors
+        // stay attached while branches are dragged.
+        const pOff = offsetDelta(edge.parentId, nodeOffsets, dragNode, dragSubtreeIds);
+        const cOff = offsetDelta(edge.childId, nodeOffsets, dragNode, dragSubtreeIds);
+        const x1 = edge.x1 + pOff.dx;
+        const y1 = edge.y1 + pOff.dy;
+        const x2 = edge.x2 + cOff.dx;
+        const y2 = edge.y2 + cOff.dy;
+        const dy = y2 - y1;
+        const cp1y = y1 + dy * 0.35;
+        const cp2y = y2 - dy * 0.35;
+        const d = `M ${x1} ${y1 + 9} C ${x1} ${cp1y}, ${x2} ${cp2y}, ${x2} ${y2 - 9}`;
+        return (
+          <path
+            key={edge.id}
+            d={d}
+            fill="none"
+            stroke={active ? 'var(--th-accent)' : 'var(--th-border-strong)'}
+            strokeWidth={active ? 2 : 1.5}
+            strokeLinecap="round"
+            opacity={active ? 0.95 : 0.65}
+            style={{
+              // CSS `d` transitions the curve geometry itself, so edges
+              // glide along with their nodes on layout changes.
+              d: `path("${d}")`,
+              transition: layoutSettled
+                ? 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
+                : 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
+            }}
+          />
+        );
+      })}
+    </>
+  );
+});
+
+interface MapNodesProps extends MapLayerProps {
+  nodes: TreeLayoutNode[];
+  selectedId: string | null;
+  hoveredId: string | null;
+  forkIds: Set<string>;
+  matchIds: Set<string>;
+  onNodeDown: (id: string, e: React.PointerEvent<SVGGElement>) => void;
+  onNodeMove: (id: string, e: React.PointerEvent<SVGGElement>) => void;
+  onNodeUp: (e: React.PointerEvent<SVGGElement>) => void;
+  onNodeCancel: () => void;
+  onNodeClick: (id: string) => void;
+  onNodeEnter: (id: string, e: React.PointerEvent<SVGGElement>) => void;
+  onNodeLeave: () => void;
+}
+
+const MapNodes = React.memo(function MapNodes({
+  nodes,
+  activePathIds,
+  selectedId,
+  hoveredId,
+  forkIds,
+  matchIds,
+  nodeOffsets,
+  dragNode,
+  dragSubtreeIds,
+  layoutSettled,
+  onNodeDown,
+  onNodeMove,
+  onNodeUp,
+  onNodeCancel,
+  onNodeClick,
+  onNodeEnter,
+  onNodeLeave,
+}: MapNodesProps) {
+  return (
+    <>
+      {nodes.map((node) => {
+        const id = node.message.id;
+        const active = activePathIds.has(id);
+        const isSelected = selectedId === id;
+        const isHovered = hoveredId === id;
+        const isFork = forkIds.has(id);
+        const isMatch = matchIds.has(id);
+        const isCompressed = isCompressionCheckpoint(node.message);
+        const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
+        const nodeOff = offsetDelta(id, nodeOffsets, dragNode, dragSubtreeIds);
+        const liveDragging = Boolean(dragNode?.moved && dragSubtreeIds?.has(id));
+
+        return (
+          <g
+            key={id}
+            // CSS transform (not the attribute) so positions glide smoothly
+            // when the layout reflows — e.g. a new reply pushes sibling
+            // branches apart. Manual drag offsets are added on top; live
+            // drags disable the transition so the node tracks the pointer.
+            style={{
+              transform: `translate(${node.x + nodeOff.dx}px, ${node.y + nodeOff.dy}px)`,
+              transition:
+                liveDragging || !layoutSettled
+                  ? 'none'
+                  : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className={liveDragging ? 'cursor-grabbing' : 'cursor-pointer'}
+            onPointerDown={(e) => onNodeDown(id, e)}
+            onPointerMove={(e) => onNodeMove(id, e)}
+            onPointerUp={onNodeUp}
+            onPointerCancel={onNodeCancel}
+            onClick={() => onNodeClick(id)}
+            onPointerEnter={(e) => onNodeEnter(id, e)}
+            onPointerLeave={onNodeLeave}
+          >
+            {/* Pop-in wrapper: scales around the node center without
+                touching the positioned outer group. */}
+            <g
+              className="map-node-pop"
+              style={{ animationDelay: `${Math.min(node.depth * 45, 450)}ms` }}
+            >
+            {/* hit target */}
+            <circle r={14} fill="transparent" />
+
+            {isSelected && (
+              <circle
+                className="map-node-ping"
+                r={isCompressed ? 12 : 10}
+                fill="none"
+                stroke={isCompressed ? '#fbbf24' : '#34d399'}
+                strokeWidth={1.5}
+              />
+            )}
+
+            {isFork && (
+              <circle
+                r={13}
+                fill="none"
+                stroke={active ? '#10b981' : '#52525b'}
+                strokeWidth={1}
+                strokeDasharray="2 3"
+                opacity={0.7}
+              />
+            )}
+
+            {isMatch && (
+              <>
+                <circle
+                  r={18}
+                  fill="none"
+                  stroke="var(--th-accent)"
+                  strokeWidth={1.2}
+                  opacity={0.35}
+                  className="map-node-glow"
+                />
+                <circle
+                  r={13.5}
+                  fill="none"
+                  stroke="var(--th-accent-hover)"
+                  strokeWidth={2}
+                  opacity={0.95}
+                  className="map-node-glow"
+                />
+              </>
+            )}
+
+            {isCompressed ? (
+              <>
+                {/* Distinct diamond shape for compression checkpoints */}
+                <rect
+                  x={isHovered || isSelected ? -8.5 : -7}
+                  y={isHovered || isSelected ? -8.5 : -7}
+                  width={isHovered || isSelected ? 17 : 14}
+                  height={isHovered || isSelected ? 17 : 14}
+                  rx={3}
+                  transform="rotate(45)"
+                  fill={active ? '#f59e0b' : '#78350f'}
+                  stroke={active ? '#fde68a' : '#d97706'}
+                  strokeWidth={1.6}
+                />
+                <circle
+                  r={2}
+                  fill={active ? '#fef3c7' : '#fbbf24'}
+                />
+                {isSelected && (
+                  <rect
+                    x={-11.5}
+                    y={-11.5}
+                    width={23}
+                    height={23}
+                    rx={4}
+                    transform="rotate(45)"
+                    fill="none"
+                    stroke="#fbbf24"
+                    strokeWidth={1.5}
+                    opacity={0.85}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                {isCheckpoint && (
+                  <circle
+                    r={10.5}
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth={1.5}
+                    opacity={0.9}
+                  />
+                )}
+
+                <circle
+                  r={isHovered || isSelected ? 8.5 : 6.5}
+                  fill={active ? '#10b981' : '#52525b'}
+                  stroke={active ? '#6ee7b7' : '#3f3f46'}
+                  strokeWidth={1.5}
+                  style={{ transition: 'r 140ms ease, fill 160ms ease' }}
+                />
+
+                {isSelected && (
+                  <circle
+                    r={13.5}
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth={1.5}
+                    opacity={0.85}
+                  />
+                )}
+              </>
+            )}
+            </g>
+          </g>
+        );
+      })}
+    </>
+  );
+});
 
 export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   isOpen,
@@ -58,9 +345,11 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   onForkToNewChat,
   onToggleCheckpoint,
   onNotify,
+  searchShortcut = '/',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>({ k: 1, tx: 0, ty: 0 });
+  const [viewSize, setViewSize] = useState({ w: 0, h: 0 });
   const [animating, setAnimating] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hovered, setHovered] = useState<{
@@ -71,11 +360,21 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [forkDialog, setForkDialog] = useState<{ messageId: string; defaultName: string } | null>(null);
+  const [query, setQuery] = useState('');
+  const [matchIndex, setMatchIndex] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<'branch' | 'all'>('branch');
   const [exportFormat, setExportFormat] = useState<'json' | 'md'>('json');
   const [exporting, setExporting] = useState(false);
   const exportRef = useDismissable(exportOpen, () => setExportOpen(false));
+
+  // Escape closes the map via the shared stack; the export popover registers
+  // later so it consumes the key first. Text fields keep their own Escape.
+  useEscapeClose(isOpen, (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    onClose();
+  });
 
   // Manual node dragging: offsets are committed per node id so a dragged
   // subtree stays put; the live drag delta lives in dragNode until release.
@@ -114,6 +413,13 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   const pendingPan = useRef<{ tx: number; ty: number } | null>(null);
   const winFrame = useRef<number | null>(null);
   const pendingWin = useRef<{ x: number; y: number } | null>(null);
+  const miniSvgRef = useRef<SVGSVGElement | null>(null);
+  const minimapDrag = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  // Latest-value mirrors so the memoized node callbacks stay referentially
+  // stable (and MapNodes doesn't re-render on every pan frame).
+  const viewKRef = useRef(view.k);
+  const dragSubtreeIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(
     () => () => {
@@ -147,6 +453,9 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     }
     return ids;
   }, [dragId, messages]);
+
+  viewKRef.current = view.k;
+  dragSubtreeIdsRef.current = dragSubtreeIds;
 
   // Reset manual positions when the tree structure changes or map reopens.
   const structureKey = useMemo(
@@ -183,6 +492,237 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     return ids;
   }, [messages]);
 
+  // Matching messages in conversation order — powers both the node glow and
+  // the prev/next result navigation.
+  const searchMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [] as ChatMessage[];
+    return messages.filter((m) => m.content.toLowerCase().includes(q));
+  }, [query, messages]);
+
+  const matchIds = useMemo(
+    () => new Set(searchMatches.map((m) => m.id)),
+    [searchMatches]
+  );
+
+  useEffect(() => setMatchIndex(0), [query]);
+
+  // Dot grid is an SVG <pattern> filled over the visible world rect — the
+  // browser tiles it on the GPU, so panning/zooming costs nothing per frame
+  // and offscreen dots are culled natively.
+  const dotRect = useMemo(() => {
+    const k = view.k || 1;
+    const m = 60; // world-unit overscan so dots never pop in at edges
+    return {
+      x: (-view.tx - m) / k,
+      y: (-view.ty - m) / k,
+      w: (viewSize.w + m * 2) / k,
+      h: (viewSize.h + m * 2) / k,
+    };
+  }, [view, viewSize]);
+
+  // Rough whole-graph overview for the minimap: world bounds scaled into a
+  // small fixed box plus a world→mini coordinate helper. Static paths are
+  // memoized WITHOUT `view` so pan/zoom frames only recompute the tiny
+  // viewport rectangle below instead of rebuilding every path string.
+  const minimap = useMemo(() => {
+    if (!viewSize.w || !viewSize.h || layout.nodes.length === 0) return null;
+    const pad = 50;
+    const worldX = layout.minX - pad;
+    const worldY = layout.minY - pad;
+    const worldW = Math.max(layout.width + pad * 2, 1);
+    const worldH = Math.max(layout.height + pad * 2, 1);
+    const availW = MINIMAP_W - MINIMAP_PAD * 2;
+    const availH = MINIMAP_H - MINIMAP_PAD * 2;
+    const s = Math.min(availW / worldW, availH / worldH);
+    const ox = MINIMAP_PAD + (availW - worldW * s) / 2;
+    const oy = MINIMAP_PAD + (availH - worldH * s) / 2;
+    const toX = (wx: number) => ox + (wx - worldX) * s;
+    const toY = (wy: number) => oy + (wy - worldY) * s;
+    const toWorld = (mx: number, my: number) => ({
+      x: worldX + (mx - ox) / s,
+      y: worldY + (my - oy) / s,
+    });
+
+    let edges = '';
+    for (const e of layout.edges) {
+      edges += `M${toX(e.x1)} ${toY(e.y1)}L${toX(e.x2)} ${toY(e.y2)}`;
+    }
+
+    const r = 2;
+    const dot = `m ${-r} 0a ${r} ${r} 0 0 1 ${r * 2} 0a ${r} ${r} 0 0 1 ${-r * 2} 0`;
+    let nodesActive = '';
+    let nodesIdle = '';
+    for (const n of layout.nodes) {
+      const d = `M${toX(n.x)} ${toY(n.y)}${dot}`;
+      if (activePathIds.has(n.message.id)) nodesActive += d;
+      else nodesIdle += d;
+    }
+
+    return {
+      edges,
+      nodesActive,
+      nodesIdle,
+      toWorld,
+      toX,
+      toY,
+    };
+  }, [layout, viewSize, activePathIds]);
+
+  // Viewport rectangle inside the minimap — the only part that changes
+  // during pan/zoom, and it's just a few clamp() calls.
+  const minimapVp = useMemo(() => {
+    if (!minimap) return null;
+    const k = view.k;
+    const vx0 = clamp(minimap.toX(-view.tx / k), 0, MINIMAP_W);
+    const vx1 = clamp(minimap.toX((viewSize.w - view.tx) / k), 0, MINIMAP_W);
+    const vy0 = clamp(minimap.toY(-view.ty / k), 0, MINIMAP_H);
+    const vy1 = clamp(minimap.toY((viewSize.h - view.ty) / k), 0, MINIMAP_H);
+    return {
+      x: Math.min(vx0, vx1),
+      y: Math.min(vy0, vy1),
+      w: Math.abs(vx1 - vx0),
+      h: Math.abs(vy1 - vy0),
+    };
+  }, [minimap, view, viewSize]);
+
+  const centerOnMini = (clientX: number, clientY: number) => {
+    const el = miniSvgRef.current;
+    if (!el || !minimap || !viewSize.w || !viewSize.h) return;
+    const rect = el.getBoundingClientRect();
+    const wpt = minimap.toWorld(clientX - rect.left, clientY - rect.top);
+    setAnimating(false);
+    setView((v) => ({
+      ...v,
+      tx: viewSize.w / 2 - wpt.x * v.k,
+      ty: viewSize.h / 2 - wpt.y * v.k,
+    }));
+  };
+
+  const onMiniDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 || !minimap) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    minimapDrag.current = e.pointerId;
+    centerOnMini(e.clientX, e.clientY);
+  };
+
+  const onMiniMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (minimapDrag.current !== e.pointerId) return;
+    centerOnMini(e.clientX, e.clientY);
+  };
+
+  const onMiniUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (minimapDrag.current === e.pointerId) minimapDrag.current = null;
+  };
+
+  // Center the main view on a node (used by search result navigation).
+  const centerOnNode = (id: string) => {
+    const node = layout.nodes.find((n) => n.message.id === id);
+    if (!node || !viewSize.w || !viewSize.h) return;
+    const off = offsetFor(id);
+    const wx = node.x + off.dx;
+    const wy = node.y + off.dy;
+    setAnimating(true);
+    setSelectedId(id);
+    setView((v) => ({
+      ...v,
+      tx: viewSize.w / 2 - wx * v.k,
+      ty: viewSize.h / 2 - wy * v.k,
+    }));
+  };
+
+  const gotoMatch = (dir: 1 | -1) => {
+    const len = searchMatches.length;
+    if (!len) return;
+    const next = (((matchIndex + dir) % len) + len) % len;
+    setMatchIndex(next);
+    centerOnNode(searchMatches[next].id);
+  };
+
+  // Stable node interaction callbacks — kept referentially constant so the
+  // memoized MapNodes layer only re-renders when its data props change.
+  const handleNodeDown = useCallback(
+    (id: string, e: React.PointerEvent<SVGGElement>) => {
+      e.stopPropagation();
+      suppressClickRef.current = false;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      dragRef.current = {
+        id,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        dx: 0,
+        dy: 0,
+        moved: false,
+      };
+    },
+    []
+  );
+
+  const handleNodeMove = useCallback(
+    (id: string, e: React.PointerEvent<SVGGElement>) => {
+      setHovered((h) =>
+        h && h.id === id ? { ...h, clientX: e.clientX, clientY: e.clientY } : h
+      );
+      const d = dragRef.current;
+      if (!d || d.id !== id || e.pointerId !== d.pointerId) return;
+      const k = viewKRef.current;
+      const dx = (e.clientX - d.startX) / k;
+      const dy = (e.clientY - d.startY) / k;
+      const moved =
+        d.moved ||
+        Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 3;
+      dragRef.current = { ...d, dx, dy, moved };
+      setDragNode({ id: d.id, dx, dy, moved });
+    },
+    []
+  );
+
+  const handleNodeUp = useCallback((e: React.PointerEvent<SVGGElement>) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.pointerId) return;
+    dragRef.current = null;
+    if (d.moved) {
+      // Commit the live delta into permanent offsets for every node in the
+      // dragged subtree.
+      suppressClickRef.current = true;
+      const live = { dx: d.dx, dy: d.dy };
+      const ids = dragSubtreeIdsRef.current ?? new Set([d.id]);
+      setNodeOffsets((prev) => {
+        const next = new Map(prev);
+        for (const id of ids) {
+          const o = next.get(id) ?? { dx: 0, dy: 0 };
+          next.set(id, { dx: o.dx + live.dx, dy: o.dy + live.dy });
+        }
+        return next;
+      });
+    }
+    setDragNode(null);
+  }, []);
+
+  const handleNodeCancel = useCallback(() => {
+    dragRef.current = null;
+    setDragNode(null);
+  }, []);
+
+  const handleNodeClick = useCallback((id: string) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    setSelectedId(id);
+  }, []);
+
+  const handleNodeEnter = useCallback(
+    (id: string, e: React.PointerEvent<SVGGElement>) => {
+      setHovered({ id, clientX: e.clientX, clientY: e.clientY });
+    },
+    []
+  );
+
+  const handleNodeLeave = useCallback(() => setHovered(null), []);
+
   const fit = useCallback(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -218,7 +758,11 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     let frame = 0;
     const ro = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
+      frame = requestAnimationFrame(() => {
+        const el = containerRef.current;
+        if (el) setViewSize({ w: el.clientWidth, h: el.clientHeight });
+        fit();
+      });
     });
     ro.observe(el);
     return () => {
@@ -366,13 +910,28 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     const keyName = (key: string) => (key === 'Shift' ? 'shift' : key);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // Let the export popover consume Escape first.
-        if (!exportOpen) onClose();
+      const target = e.target as HTMLElement | null;
+      // The map's own search shortcut (default "/") focuses the search box.
+      // It only exists while the map is open, and App skips its composer
+      // shortcut while the map is open, so the two never conflict.
+      if (matchShortcut(e, searchShortcut)) {
+        const el = searchInputRef.current;
+        if (!el) return;
+        // Pressing again while focused drops focus (toggle), mirroring the
+        // chat composer's focus shortcut.
+        if (document.activeElement === el) {
+          e.preventDefault();
+          el.blur();
+          return;
+        }
+        if (target?.closest('input, textarea, select, [contenteditable="true"]'))
+          return;
+        e.preventDefault();
+        el.focus();
+        el.select();
         return;
       }
       if (!isPanKey(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]'))
         return;
       e.preventDefault();
@@ -393,7 +952,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clear);
     };
-  }, [isOpen, onClose, exportOpen]);
+  }, [isOpen, onClose, searchShortcut]);
 
   const zoomBy = (factor: number) => {
     const el = containerRef.current;
@@ -446,7 +1005,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
   };
 
   const onHeaderDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, input, textarea, select')) return;
     winDragRef.current = { x: e.clientX, y: e.clientY, px: pos.x, py: pos.y };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -502,7 +1061,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           onPointerMove={onHeaderMove}
           onPointerUp={onHeaderUp}
           onPointerCancel={onHeaderUp}
-          className="h-11 px-4 flex items-center gap-3 border-b border-th-border-subtle bg-th-sidebar cursor-grab active:cursor-grabbing select-none shrink-0"
+          className="h-12 px-4 flex items-center gap-3 border-b border-th-border-subtle bg-th-sidebar cursor-grab active:cursor-grabbing select-none shrink-0"
         >
           <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
           <span className="text-xs font-semibold text-th-text shrink-0">
@@ -514,8 +1073,59 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             </span>
           )}
 
+          {/* Search across every branch; matches glow on the map.
+              Arrows on the right cycle through results. */}
+          <div className="flex items-center gap-1 ml-3 flex-1 min-w-0 rounded-xl border border-th-border bg-th-surface px-2 py-1 no-drag">
+            <Search className="w-4 h-4 text-th-muted shrink-0" />
+            <input
+              ref={searchInputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setQuery('');
+                }
+                if (e.key === 'Enter' && searchMatches.length) {
+                  e.preventDefault();
+                  gotoMatch(e.shiftKey ? -1 : 1);
+                }
+              }}
+              placeholder='Search — press "/"'
+              spellCheck={false}
+              className="w-full min-w-0 bg-transparent text-[13px] text-th-text placeholder:text-th-faint focus:outline-none"
+            />
+            {query.trim() !== '' && (
+              <span className="text-[10px] font-mono text-th-muted shrink-0 tabular-nums">
+                {searchMatches.length
+                  ? `${Math.min(matchIndex, searchMatches.length - 1) + 1}/${searchMatches.length}`
+                  : '0'}
+              </span>
+            )}
+            <div className="flex flex-col shrink-0">
+              <button
+                onClick={() => gotoMatch(-1)}
+                disabled={!searchMatches.length}
+                title="Previous match"
+                aria-label="Previous match"
+                className="flex items-center justify-center w-5 h-3.5 rounded text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <ChevronUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => gotoMatch(1)}
+                disabled={!searchMatches.length}
+                title="Next match"
+                aria-label="Next match"
+                className="flex items-center justify-center w-5 h-3.5 rounded text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
           <div
-            className="ml-auto flex items-center gap-0.5"
+            className="ml-auto flex items-center gap-1"
             onPointerDown={(e) => e.stopPropagation()}
           >
             {/* Export */}
@@ -525,7 +1135,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 disabled={messages.length === 0}
                 title="Export chat"
                 aria-label="Export chat"
-                className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="flex items-center justify-center w-9 h-9 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Download className="w-4 h-4" />
               </button>
@@ -601,18 +1211,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               onClick={() => zoomBy(0.8)}
               title="Zoom out"
               aria-label="Zoom out"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className="flex items-center justify-center w-9 h-9 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="w-11 text-center text-[10px] font-mono text-th-muted tabular-nums select-none">
+            <span className="w-12 text-center text-[10px] font-mono text-th-muted tabular-nums select-none">
               {Math.round(view.k * 100)}%
             </span>
             <button
               onClick={() => zoomBy(1.25)}
               title="Zoom in"
               aria-label="Zoom in"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className="flex items-center justify-center w-9 h-9 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
@@ -620,7 +1230,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               onClick={fit}
               title="Fit to window"
               aria-label="Fit to window"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className="flex items-center justify-center w-9 h-9 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" />
             </button>
@@ -629,7 +1239,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
               onClick={onClose}
               title="Close"
               aria-label="Close conversation map"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className="flex items-center justify-center w-9 h-9 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -637,7 +1247,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         </div>
 
         {/* Graph */}
-        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main map-dot-grid">
+        <div ref={containerRef} className="flex-1 relative overflow-hidden bg-th-main">
           {layout.nodes.length === 0 ? (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-th-faint">
               No messages yet.
@@ -661,240 +1271,59 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                     : 'none',
                 }}
               >
-                {layout.edges.map((edge) => {
-                  const active =
-                    activePathIds.has(edge.parentId) &&
-                    activePathIds.has(edge.childId);
-                  // Endpoints follow any committed/live node offsets so
-                  // connectors stay attached while branches are dragged.
-                  const pOff = offsetFor(edge.parentId);
-                  const cOff = offsetFor(edge.childId);
-                  const x1 = edge.x1 + pOff.dx;
-                  const y1 = edge.y1 + pOff.dy;
-                  const x2 = edge.x2 + cOff.dx;
-                  const y2 = edge.y2 + cOff.dy;
-                  const dy = y2 - y1;
-                  const cp1y = y1 + dy * 0.35;
-                  const cp2y = y2 - dy * 0.35;
-                  const d = `M ${x1} ${y1 + 9} C ${x1} ${cp1y}, ${x2} ${cp2y}, ${x2} ${y2 - 9}`;
-                  return (
-                    <path
-                      key={edge.id}
-                      d={d}
-                      fill="none"
-                      stroke={active ? 'var(--th-accent)' : 'var(--th-border-strong)'}
-                      strokeWidth={active ? 2 : 1.5}
-                      strokeLinecap="round"
-                      opacity={active ? 0.95 : 0.65}
-                      style={{
-                        // CSS `d` transitions the curve geometry itself, so
-                        // edges glide along with their nodes on layout changes.
-                        d: `path("${d}")`,
-                        transition: layoutSettled
-                          ? 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
-                          : 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
-                      }}
+                {/* Dot grid: SVG pattern tiled by the GPU over the visible
+                    world rect — pans/zooms with the graph for free. */}
+                <defs>
+                  <pattern
+                    id="quite-map-dots"
+                    width="26"
+                    height="26"
+                    patternUnits="userSpaceOnUse"
+                  >
+                    <circle
+                      cx="1.4"
+                      cy="1.4"
+                      r="1.4"
+                      style={{ fill: 'var(--th-border-strong)' }}
                     />
-                  );
-                })}
+                  </pattern>
+                </defs>
+                <rect
+                  x={dotRect.x}
+                  y={dotRect.y}
+                  width={dotRect.w}
+                  height={dotRect.h}
+                  fill="url(#quite-map-dots)"
+                  opacity={0.65}
+                />
 
-                {layout.nodes.map((node) => {
-                  const active = activePathIds.has(node.message.id);
-                  const isSelected = selectedId === node.message.id;
-                  const isHovered = hovered?.id === node.message.id;
-                  const isFork = forkIds.has(node.message.id);
-                  const isCompressed = isCompressionCheckpoint(node.message);
-                  const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
-                  const nodeOff = offsetFor(node.message.id);
-                  const liveDragging = Boolean(
-                    dragNode?.moved && dragSubtreeIds?.has(node.message.id)
-                  );
-
-                  return (
-                    <g
-                      key={node.message.id}
-                      // CSS transform (not the attribute) so positions glide
-                      // smoothly when the layout reflows — e.g. a new reply
-                      // pushes sibling branches apart. Manual drag offsets are
-                      // added on top; live drags disable the transition so the
-                      // node tracks the pointer 1:1.
-                      style={{
-                        transform: `translate(${node.x + nodeOff.dx}px, ${node.y + nodeOff.dy}px)`,
-                        transition:
-                          liveDragging || !layoutSettled
-                            ? 'none'
-                            : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      }}
-                      className={liveDragging ? 'cursor-grabbing' : 'cursor-pointer'}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        suppressClickRef.current = false;
-                        e.currentTarget.setPointerCapture?.(e.pointerId);
-                        dragRef.current = {
-                          id: node.message.id,
-                          pointerId: e.pointerId,
-                          startX: e.clientX,
-                          startY: e.clientY,
-                          dx: 0,
-                          dy: 0,
-                          moved: false,
-                        };
-                      }}
-                      onPointerMove={(e) => {
-                        setHovered((h) =>
-                          h && h.id === node.message.id
-                            ? { ...h, clientX: e.clientX, clientY: e.clientY }
-                            : h
-                        );
-                        const d = dragRef.current;
-                        if (!d || d.id !== node.message.id || e.pointerId !== d.pointerId) return;
-                        const dx = (e.clientX - d.startX) / view.k;
-                        const dy = (e.clientY - d.startY) / view.k;
-                        const moved =
-                          d.moved ||
-                          Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 3;
-                        dragRef.current = { ...d, dx, dy, moved };
-                        setDragNode({ id: d.id, dx, dy, moved });
-                      }}
-                      onPointerUp={(e) => {
-                        const d = dragRef.current;
-                        if (!d || e.pointerId !== d.pointerId) return;
-                        dragRef.current = null;
-                        if (d.moved) {
-                          // Commit the live delta into permanent offsets for
-                          // every node in the dragged subtree.
-                          suppressClickRef.current = true;
-                          const live = { dx: d.dx, dy: d.dy };
-                          const ids = dragSubtreeIds ?? new Set([d.id]);
-                          setNodeOffsets((prev) => {
-                            const next = new Map(prev);
-                            for (const id of ids) {
-                              const o = next.get(id) ?? { dx: 0, dy: 0 };
-                              next.set(id, { dx: o.dx + live.dx, dy: o.dy + live.dy });
-                            }
-                            return next;
-                          });
-                        }
-                        setDragNode(null);
-                      }}
-                      onPointerCancel={() => {
-                        dragRef.current = null;
-                        setDragNode(null);
-                      }}
-                      onClick={() => {
-                        if (suppressClickRef.current) {
-                          suppressClickRef.current = false;
-                          return;
-                        }
-                        setSelectedId(node.message.id);
-                      }}
-                      onPointerEnter={(e) =>
-                        setHovered({
-                          id: node.message.id,
-                          clientX: e.clientX,
-                          clientY: e.clientY,
-                        })
-                      }
-                      onPointerLeave={() => setHovered(null)}
-                    >
-                      {/* Pop-in wrapper: scales around the node center without
-                          touching the positioned outer group. */}
-                      <g
-                        className="map-node-pop"
-                        style={{ animationDelay: `${Math.min(node.depth * 45, 450)}ms` }}
-                      >
-                      {/* hit target */}
-                      <circle r={14} fill="transparent" />
-
-                      {isSelected && (
-                        <circle
-                          className="map-node-ping"
-                          r={isCompressed ? 12 : 10}
-                          fill="none"
-                          stroke={isCompressed ? '#fbbf24' : '#34d399'}
-                          strokeWidth={1.5}
-                        />
-                      )}
-
-                      {isFork && (
-                        <circle
-                          r={13}
-                          fill="none"
-                          stroke={active ? '#10b981' : '#52525b'}
-                          strokeWidth={1}
-                          strokeDasharray="2 3"
-                          opacity={0.7}
-                        />
-                      )}
-
-                      {isCompressed ? (
-                        <>
-                          {/* Distinct diamond shape for compression checkpoints */}
-                          <rect
-                            x={isHovered || isSelected ? -8.5 : -7}
-                            y={isHovered || isSelected ? -8.5 : -7}
-                            width={isHovered || isSelected ? 17 : 14}
-                            height={isHovered || isSelected ? 17 : 14}
-                            rx={3}
-                            transform="rotate(45)"
-                            fill={active ? '#f59e0b' : '#78350f'}
-                            stroke={active ? '#fde68a' : '#d97706'}
-                            strokeWidth={1.6}
-                          />
-                          <circle
-                            r={2}
-                            fill={active ? '#fef3c7' : '#fbbf24'}
-                          />
-                          {isSelected && (
-                            <rect
-                              x={-11.5}
-                              y={-11.5}
-                              width={23}
-                              height={23}
-                              rx={4}
-                              transform="rotate(45)"
-                              fill="none"
-                              stroke="#fbbf24"
-                              strokeWidth={1.5}
-                              opacity={0.85}
-                            />
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          {isCheckpoint && (
-                            <circle
-                              r={10.5}
-                              fill="none"
-                              stroke="#38bdf8"
-                              strokeWidth={1.5}
-                              opacity={0.9}
-                            />
-                          )}
-
-                          <circle
-                            r={isHovered || isSelected ? 8.5 : 6.5}
-                            fill={active ? '#10b981' : '#52525b'}
-                            stroke={active ? '#6ee7b7' : '#3f3f46'}
-                            strokeWidth={1.5}
-                            style={{ transition: 'r 140ms ease, fill 160ms ease' }}
-                          />
-
-                          {isSelected && (
-                            <circle
-                              r={13.5}
-                              fill="none"
-                              stroke="#34d399"
-                              strokeWidth={1.5}
-                              opacity={0.85}
-                            />
-                          )}
-                        </>
-                      )}
-                      </g>
-                    </g>
-                  );
-                })}
+                <MapEdges
+                  edges={layout.edges}
+                  activePathIds={activePathIds}
+                  nodeOffsets={nodeOffsets}
+                  dragNode={dragNode}
+                  dragSubtreeIds={dragSubtreeIds}
+                  layoutSettled={layoutSettled}
+                />
+                <MapNodes
+                  nodes={layout.nodes}
+                  activePathIds={activePathIds}
+                  selectedId={selectedId}
+                  hoveredId={hovered?.id ?? null}
+                  forkIds={forkIds}
+                  matchIds={matchIds}
+                  nodeOffsets={nodeOffsets}
+                  dragNode={dragNode}
+                  dragSubtreeIds={dragSubtreeIds}
+                  layoutSettled={layoutSettled}
+                  onNodeDown={handleNodeDown}
+                  onNodeMove={handleNodeMove}
+                  onNodeUp={handleNodeUp}
+                  onNodeCancel={handleNodeCancel}
+                  onNodeClick={handleNodeClick}
+                  onNodeEnter={handleNodeEnter}
+                  onNodeLeave={handleNodeLeave}
+                />
               </g>
             </svg>
           )}
@@ -961,6 +1390,47 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 <span className="w-2.5 h-2.5 rounded-full border border-dashed border-zinc-500" />
                 Branch point
               </span>
+            </div>
+          )}
+
+          {/* Minimap: rough whole-graph overview with the live viewport.
+              Drag/click to pan the main view. */}
+          {minimap && minimapVp && (
+            <div className="absolute top-3 right-3 z-10 rounded-xl border border-th-border bg-th-panel/90 backdrop-blur-sm shadow-lg p-1.5">
+              <svg
+                ref={miniSvgRef}
+                width={MINIMAP_W}
+                height={MINIMAP_H}
+                viewBox={`0 0 ${MINIMAP_W} ${MINIMAP_H}`}
+                className="block rounded-lg cursor-crosshair"
+                style={{ touchAction: 'none' }}
+                onPointerDown={onMiniDown}
+                onPointerMove={onMiniMove}
+                onPointerUp={onMiniUp}
+                onPointerCancel={onMiniUp}
+              >
+                <path
+                  d={minimap.edges}
+                  fill="none"
+                  stroke="var(--th-border-strong)"
+                  strokeWidth={0.6}
+                  opacity={0.7}
+                />
+                <path d={minimap.nodesIdle} fill="var(--th-muted)" opacity={0.75} />
+                <path d={minimap.nodesActive} fill="var(--th-accent)" opacity={0.95} />
+                <rect
+                  x={minimapVp.x}
+                  y={minimapVp.y}
+                  width={minimapVp.w}
+                  height={minimapVp.h}
+                  rx={2}
+                  fill="var(--th-accent-soft)"
+                  stroke="var(--th-accent)"
+                  strokeWidth={1}
+                  opacity={0.9}
+                  pointerEvents="none"
+                />
+              </svg>
             </div>
           )}
         </div>

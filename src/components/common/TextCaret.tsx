@@ -35,6 +35,12 @@ function measureCaret(el: HTMLInputElement | HTMLTextAreaElement): CaretTarget |
   // Skip absurdly large fields — the mirror measurement would be costly and
   // caret tracking there is imperceptible anyway.
   if (value.length > 20000) return null;
+  // Detached or hidden (display:none) fields measure as all-zero rects,
+  // which used to fling the caret to a bogus position (e.g. during theme
+  // switches that re-render the focused input).
+  if (!el.isConnected) return null;
+  const hostRect = el.getBoundingClientRect();
+  if (hostRect.width === 0 && hostRect.height === 0) return null;
   if (value.length === 0 && sel === 0) {
     // Empty field: caret sits at the content origin.
     const rect = el.getBoundingClientRect();
@@ -143,7 +149,14 @@ export const TextCaret: React.FC = () => {
         return;
       }
       try {
-        target.current = measureCaret(el);
+        const m = measureCaret(el);
+        target.current =
+          m &&
+          Number.isFinite(m.x) &&
+          Number.isFinite(m.y) &&
+          Number.isFinite(m.h)
+            ? m
+            : null;
       } catch {
         target.current = null;
       }
@@ -197,11 +210,22 @@ export const TextCaret: React.FC = () => {
             stretch.current += (targetStretch - stretch.current) * ks;
           }
           const c = current.current!;
+          // Never draw outside the window — a stale/glitched measurement
+          // (theme swap, hidden field) must not leave a stray line behind.
+          const onScreen =
+            c.x > -80 &&
+            c.x < window.innerWidth + 80 &&
+            c.y > -80 &&
+            c.y < window.innerHeight + 80;
+          if (!onScreen) {
+            el.style.opacity = '0';
+          } else {
           const s = 1 + stretch.current;
           const sx = 1 + stretch.current * 0.4;
           el.style.opacity = '1';
           el.style.transform = `translate3d(${c.x}px, ${c.y}px, 0) scaleX(${sx.toFixed(3)}) scaleY(${s.toFixed(3)})`;
           el.style.height = `${c.h * CARET_HEIGHT_RATIO}px`;
+          }
         } else {
           current.current = null;
           stretch.current = 0;

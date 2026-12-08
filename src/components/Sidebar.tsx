@@ -13,10 +13,11 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { ConfirmDialog } from './common/ConfirmDialog';
+import { useEscapeClose } from '../hooks/useEscapeClose';
 
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 480;
-const DEFAULT_SIDEBAR_WIDTH = 256;
+const DEFAULT_SIDEBAR_WIDTH = 333;
 const SIDEBAR_WIDTH_STORAGE_KEY = 'quite_sidebar_width';
 
 interface SidebarProps {
@@ -71,16 +72,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const [isResizing, setIsResizing] = useState(false);
   const isResizingRef = useRef(false);
+  // Width the sidebar had when the drag started — restored if the drag
+  // snap-closes the sidebar, so reopening shows the previous size.
+  const widthBeforeDragRef = useRef(sidebarWidth);
+
+  // Persist continuously: reopen and app restart always restore the last
+  // width the user actually dragged to.
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, sidebarWidth.toString());
+    } catch {
+      // localStorage may fail in restricted contexts
+    }
+  }, [sidebarWidth]);
 
   const startResizing = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     isResizingRef.current = true;
+    widthBeforeDragRef.current = sidebarWidth;
     setIsResizing(true);
-  }, []);
+  }, [sidebarWidth]);
 
   useEffect(() => {
+    // Sliding the handle this close to the left edge collapses the sidebar
+    // entirely instead of clamping at the minimum width.
+    const SNAP_CLOSE_X = 120;
+
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizingRef.current) return;
+      if (e.clientX < SNAP_CLOSE_X) {
+        isResizingRef.current = false;
+        setIsResizing(false);
+        // The drag clamped the width down to the minimum on the way here —
+        // put the pre-drag width back so reopening restores it.
+        setSidebarWidth(widthBeforeDragRef.current);
+        onToggleOpen();
+        return;
+      }
       const newWidth = Math.min(Math.max(e.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
       setSidebarWidth(newWidth);
     };
@@ -89,11 +117,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (isResizingRef.current) {
         isResizingRef.current = false;
         setIsResizing(false);
-        try {
-          localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, sidebarWidth.toString());
-        } catch {
-          // Ignore storage quota or access issues
-        }
       }
     };
 
@@ -103,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [sidebarWidth]);
+  }, [sidebarWidth, onToggleOpen]);
 
   // Menu state: convId and coordinates (either button-anchored or mouse click for right-click)
   // In overlay mode the drawer floats above the chat — cap its width so a
@@ -128,7 +151,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on click outside or escape
+  // Close dropdown on click outside; Escape via the shared stack.
+  useEscapeClose(!!menuState, () => setMenuState(null));
   useEffect(() => {
     if (!menuState) return;
 
@@ -138,17 +162,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     };
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenuState(null);
-      }
-    };
-
     window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [menuState]);
 
@@ -163,15 +179,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => cancelAnimationFrame(id);
   }, [searchFocusNonce]);
 
-  // Escape closes the overlay drawer.
-  useEffect(() => {
-    if (!overlay || !isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onToggleOpen();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [overlay, isOpen, onToggleOpen]);
+  // Escape closes the overlay drawer (via the shared stack).
+  useEscapeClose(overlay && isOpen, onToggleOpen);
 
   // Focus rename input on start
   useEffect(() => {

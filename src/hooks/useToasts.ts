@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { pushEscape } from '../services/escape';
 import type { ToastData } from '../components/common/Toast';
 
 const TOAST_TTL_MS = 4000;
@@ -28,24 +29,24 @@ export function useToasts() {
  */
 export function useDismissable(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+        onCloseRef.current();
       }
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
+    // Escape goes through the shared stack so only the topmost layer reacts.
+    const popEscape = pushEscape(() => onCloseRef.current());
     return () => {
       window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
+      popEscape();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return ref;
 }

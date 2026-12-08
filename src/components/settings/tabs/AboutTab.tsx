@@ -182,27 +182,109 @@ export const AboutTab: React.FC<AboutTabProps> = ({
       {/* ── Developer ───────────────────────────────────── */}
       <div className="flex flex-col gap-2.5">
         <SectionLabel>Developer</SectionLabel>
-        <div className="bg-th-panel border border-th-border rounded-2xl p-5 flex items-center gap-4">
-          <img
-            src="./slornex.png"
-            alt="Slornex"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
-            }}
-            className="w-12 h-12 rounded-full border border-th-border object-cover shrink-0 bg-th-surface"
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h4 className="text-sm font-semibold text-th-text">Slornex</h4>
-              <span className="text-[10px] uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded">
-                Developer
-              </span>
+        <div className="bg-th-panel border border-th-border rounded-2xl p-5">
+          <div className="flex items-start gap-4">
+            <img
+              src="./slornex.png"
+              alt="Slornex"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+              className="w-14 h-14 rounded-full border border-th-border object-cover shrink-0 bg-th-surface"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-sm font-semibold text-th-text">Slornex</h4>
+                <span className="text-[10px] uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded">
+                  Developer
+                </span>
+                <span className="text-[10px] uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded">
+                  Maintainer
+                </span>
+              </div>
+              <p className="text-xs text-th-muted mt-1.5 leading-relaxed">
+                Creator and maintainer of Quite — a quiet, local-first AI chat
+                desktop app with branching conversations, custom system roles,
+                and multi-provider support. Focused on building fast, private
+                tools that keep your data on your machine.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <a
+                  href="https://github.com/slornex"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+                >
+                  <GithubIcon className="w-3.5 h-3.5" />
+                  GitHub Profile
+                  <ExternalLink className="w-3 h-3 text-th-faint" />
+                </a>
+                <a
+                  href="https://github.com/slornex/Quite"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+                >
+                  <GithubIcon className="w-3.5 h-3.5" />
+                  Repository
+                  <ExternalLink className="w-3 h-3 text-th-faint" />
+                </a>
+              </div>
             </div>
-            <p className="text-xs text-th-muted mt-1 leading-relaxed">
-              Creator &amp; maintainer of Quite. Building fast, private,
-              local-first AI tools.
-            </p>
           </div>
+        </div>
+      </div>
+
+      {/* ── License ─────────────────────────────────────── */}
+      <div className="flex flex-col gap-2.5">
+        <SectionLabel>License</SectionLabel>
+        <div className="bg-th-panel border border-th-border rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h4 className="text-sm font-semibold text-th-text flex items-center gap-2">
+                MIT License
+                <span className="text-[10px] font-mono uppercase tracking-wider text-th-muted bg-th-surface px-2 py-0.5 rounded border border-th-border">
+                  Open Source
+                </span>
+              </h4>
+              <p className="text-xs text-th-muted mt-1 leading-relaxed">
+                Quite is free and open-source software. You are free to use,
+                copy, modify, merge, publish, and distribute it.
+              </p>
+            </div>
+            <a
+              href="https://github.com/slornex/Quite/blob/main/LICENSE"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors shrink-0"
+            >
+              Full text
+              <ExternalLink className="w-3 h-3 text-th-faint" />
+            </a>
+          </div>
+          <pre className="mt-4 max-h-44 overflow-y-auto rounded-xl bg-th-surface border border-th-border p-3.5 text-[11px] leading-relaxed font-mono text-th-text-2 whitespace-pre-wrap">
+{`MIT License
+
+Copyright (c) 2026 Slornex
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`}
+          </pre>
         </div>
       </div>
 

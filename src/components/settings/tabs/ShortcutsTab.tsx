@@ -15,6 +15,16 @@ export const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: 
     desc: 'Show or hide the branch map for this chat.',
   },
   {
+    key: 'focusMapSearch',
+    label: 'Focus map search',
+    desc: 'Jump to the search box inside the open conversation map.',
+  },
+  {
+    key: 'compactMode',
+    label: 'Compact mode',
+    desc: 'Toggle the window to minimum width, full height, docked right.',
+  },
+  {
     key: 'compress',
     label: 'Compress conversation',
     desc: 'Compress the active chat into a checkpoint.',

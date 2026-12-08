@@ -47,6 +47,10 @@ export const defaultCompressionSettings: CompressionSettings = {
   autoCompressThreshold: 16000,
 };
 
+/** Single source of truth for the chat text-size / message-width defaults. */
+export const DEFAULT_TEXT_SIZE_SCALE = 1.1;
+export const DEFAULT_MESSAGE_WIDTH_SCALE = 1.0;
+
 export const defaultSettings: AppSettings = {
   endpoints: [],
   activeEndpointId: undefined,
@@ -182,6 +186,8 @@ QUALITY BAR
   smoothCursor: true,
   shortcuts: defaultShortcuts,
   compression: defaultCompressionSettings,
+  textSizeScale: DEFAULT_TEXT_SIZE_SCALE,
+  messageWidthScale: DEFAULT_MESSAGE_WIDTH_SCALE,
 };
 
 const initialDb: DatabaseSchema = {
@@ -250,6 +256,8 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     smoothCursor: settings.smoothCursor ?? true,
     shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
+    textSizeScale: settings.textSizeScale ?? 1.1,
+    messageWidthScale: settings.messageWidthScale ?? 1.0,
   };
 }
 

@@ -234,6 +234,14 @@ textarea,
   user-select: text;
 }
 
+/* Message text must never push past the chat column: unbroken tokens
+   (URLs, hashes, inline code) wrap onto the next line instead of
+   overflowing. `anywhere` also lets flex items shrink below their
+   min-content width, which `break-word` alone does not. */
+.selectable-text {
+  overflow-wrap: anywhere;
+}
+
 /* Loading indicator */
 @keyframes dot-bounce {
   0%,
@@ -332,6 +340,13 @@ textarea,
 .cv-bubble {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
+}
+
+/* While switching conversations the true scroll height is needed, so
+   content-visibility skipping is disabled until the jump to the bottom
+   has been measured with real bubble sizes. */
+.chat-settling .cv-bubble {
+  content-visibility: visible;
 }
 
 @keyframes edit-pop-in {
@@ -461,20 +476,29 @@ textarea,
   animation: map-node-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-/* Subtle dot grid behind the graph canvas. */
-.map-dot-grid {
-  background-image: radial-gradient(
-    circle,
-    var(--th-border-strong) 1px,
-    transparent 1px
-  );
-  background-size: 26px 26px;
-  background-position: center;
+/* Dot grid is rendered as SVG inside BranchDiagram so it can link to
+   message nodes; the old CSS background grid was removed with it. */
+/* Pulsing accent ring on search-matched nodes. */
+@keyframes map-node-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.map-node-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: map-node-glow 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .map-node-pop,
-  .map-node-ping {
+  .map-node-ping,
+  .map-node-glow {
     animation: none;
   }
 

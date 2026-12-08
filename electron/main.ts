@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -233,6 +233,65 @@ ipcMain.handle('app:save-file', async (event, payload: SaveFilePayload) => {
     return { saved: true, path: result.filePath };
   } catch (err) {
     return { saved: false, error: String(err) };
+  }
+});
+
+// Compact mode: minimum width, full work-area height, docked right.
+// Toggling again restores the bounds the window had before compacting.
+let preCompactBounds: {
+  bounds: Electron.Rectangle;
+  maximized: boolean;
+} | null = null;
+
+const isCompactBounds = (win: BrowserWindow): boolean => {
+  const b = win.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  return (
+    b.width <= MIN_W + 8 &&
+    Math.abs(b.x + b.width - (wa.x + wa.width)) <= 8 &&
+    b.height >= wa.height - 8
+  );
+};
+
+ipcMain.handle('window:toggle-compact', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return false;
+  try {
+    const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+    if (isCompactBounds(win)) {
+      // Restore previous bounds, or a centered default window.
+      const prev = preCompactBounds;
+      preCompactBounds = null;
+      if (prev) {
+        win.setBounds(prev.bounds);
+        if (prev.maximized) win.maximize();
+      } else {
+        win.setBounds({
+          x: wa.x + Math.max(0, (wa.width - DEFAULT_W) / 2),
+          y: wa.y + Math.max(0, (wa.height - DEFAULT_H) / 2),
+          width: DEFAULT_W,
+          height: DEFAULT_H,
+        });
+      }
+      return false;
+    }
+
+    const wasMaximized = win.isMaximized();
+    preCompactBounds = {
+      bounds: wasMaximized ? win.getNormalBounds() : win.getBounds(),
+      maximized: wasMaximized,
+    };
+    if (wasMaximized) win.unmaximize();
+    win.setBounds({
+      x: wa.x + wa.width - MIN_W,
+      y: wa.y,
+      width: MIN_W,
+      height: wa.height,
+    });
+    return true;
+  } catch (err) {
+    console.error('Failed to toggle compact window bounds:', err);
+    return false;
   }
 });
 

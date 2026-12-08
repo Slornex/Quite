@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useEscapeClose } from '../../hooks/useEscapeClose';
 
 interface ContextMenuProps {
   x: number;
@@ -20,21 +21,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   height = 140,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
+  useEscapeClose(true, onClose);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     const onScroll = () => onClose();
     window.addEventListener('mousedown', onDown, true);
-    window.addEventListener('keydown', onKey, true);
     window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
-      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [onClose]);

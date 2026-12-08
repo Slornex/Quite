@@ -56,6 +56,8 @@ export interface ShortcutConfig {
   openSettings: string;
   newChat: string;
   toggleMap: string;
+  focusMapSearch: string;
+  compactMode: string;
   compress: string;
   searchChats: string;
   copyLastReply: string;
@@ -132,6 +134,10 @@ export interface AppSettings {
   smoothCursor?: boolean;
   shortcuts?: ShortcutConfig;
   compression?: CompressionSettings;
+  /** Scale factor for chat message text size (1.0 = 100%, 1.1 = 110%). */
+  textSizeScale?: number;
+  /** Scale factor for chat message width limits (1.0 = 100%, 1.15 = 115%). */
+  messageWidthScale?: number;
 }
 
 export interface DatabaseSchema {
@@ -205,6 +211,8 @@ export interface ElectronAPI {
     dark?: boolean;
     followSystem?: boolean;
   }) => void;
+  /** Toggle compact window mode; resolves to whether compact is now active. */
+  toggleCompactMode?: () => Promise<boolean>;
   updater?: {
     getVersion: () => Promise<string>;
     checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;

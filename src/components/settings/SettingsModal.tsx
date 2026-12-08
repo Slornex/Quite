@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, ShortcutConfig, SystemRole } from '../../types';
 import { X, Globe, Cpu, Sliders, Keyboard, Info, Shrink, Palette } from 'lucide-react';
 import { defaultShortcuts } from '../../services/shortcuts';
+import { pushEscape } from '../../services/escape';
 import { normalizeBaseUrl } from '../../services/ai';
 import { defaultSettings, defaultCompressionSettings } from '../../services/storage';
 import { applyTheme, applyUiPreferences } from '../../services/themes';
@@ -245,35 +246,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       'about',
     ];
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (recording) {
-          setRecording(null);
-          return;
-        }
-        if (confirmReset) {
-          setConfirmReset(false);
-          return;
-        }
-        if (providerDiscardConfirm) {
-          setProviderDiscardConfirm(false);
-          return;
-        }
-        if (providerDraft) {
-          requestCloseProviderEditor();
-          return;
-        }
-        if (systemRoleDiscardConfirm) {
-          setSystemRoleDiscardConfirm(false);
-          return;
-        }
-        if (openSystemRoleEditor) {
-          requestCloseSystemRoleEditor();
-          return;
-        }
-        requestClose();
-        return;
-      }
-
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       // Don't hijack arrows while typing in a field or recording a shortcut.
       if (recording || providerDraft || openSystemRoleEditor) return;
@@ -296,6 +268,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [
+    isOpen,
+    recording,
+    confirmReset,
+    providerDiscardConfirm,
+    providerDraft,
+    systemRoleDiscardConfirm,
+    openSystemRoleEditor,
+    requestClose,
+    requestCloseProviderEditor,
+    requestCloseSystemRoleEditor,
+  ]);
+
+  // Escape steps back one level instead of dropping the whole modal. Runs
+  // on the shared escape stack so nested popovers inside settings consume
+  // the key before this does.
+  useEffect(() => {
+    if (!isOpen) return;
+    return pushEscape(() => {
+      if (recording) {
+        setRecording(null);
+        return;
+      }
+      if (confirmReset) {
+        setConfirmReset(false);
+        return;
+      }
+      if (providerDiscardConfirm) {
+        setProviderDiscardConfirm(false);
+        return;
+      }
+      if (providerDraft) {
+        requestCloseProviderEditor();
+        return;
+      }
+      if (systemRoleDiscardConfirm) {
+        setSystemRoleDiscardConfirm(false);
+        return;
+      }
+      if (openSystemRoleEditor) {
+        requestCloseSystemRoleEditor();
+        return;
+      }
+      requestClose();
+    });
   }, [
     isOpen,
     recording,
@@ -728,6 +745,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 fontFamily={formData.fontFamily}
                 highContrastText={formData.highContrastText}
                 smoothCursor={formData.smoothCursor}
+                textSizeScale={formData.textSizeScale}
+                messageWidthScale={formData.messageWidthScale}
                 onThemeSelect={(themeId) =>
                   // Every theme has dark + light variants now, so picking a
                   // theme never needs to change the color-scheme mode.
@@ -744,6 +763,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }
                 onSmoothCursorToggle={(enabled) =>
                   commitForm((prev) => ({ ...prev, smoothCursor: enabled }))
+                }
+                onTextSizeScaleChange={(value) =>
+                  commitForm((prev) => ({ ...prev, textSizeScale: value }))
+                }
+                onMessageWidthScaleChange={(value) =>
+                  commitForm((prev) => ({ ...prev, messageWidthScale: value }))
                 }
               />
             )}

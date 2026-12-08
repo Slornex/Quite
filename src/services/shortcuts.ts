@@ -7,6 +7,8 @@ export const defaultShortcuts: ShortcutConfig = {
   openSettings: 'Ctrl+,',
   newChat: 'Ctrl+N',
   toggleMap: 'Ctrl+M',
+  focusMapSearch: '/',
+  compactMode: 'Ctrl+L',
   compress: 'Ctrl+.',
   searchChats: 'Ctrl+/',
   copyLastReply: 'Ctrl+Shift+C',
