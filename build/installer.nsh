@@ -70,8 +70,8 @@
     Pop $CleanInstallCheckbox
     ${NSD_Uncheck} $CleanInstallCheckbox
 
-    ; Simplified explanation underneath
-    ${NSD_CreateLabel} 12u 36u 95% 24u "Deletes your old chat history, settings, and app data to start fresh."
+    ; Minimal explanation underneath
+    ${NSD_CreateLabel} 12u 36u 95% 24u "Erase chats, settings & app data."
     Pop $CleanInstallLabel
 
     nsDialogs::Show

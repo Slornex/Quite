@@ -16,6 +16,7 @@ const MIRROR_PROPS = [
   'paddingLeft', 'fontStyle', 'fontVariant', 'fontWeight', 'fontStretch',
   'fontSize', 'lineHeight', 'fontFamily', 'letterSpacing', 'wordSpacing',
   'textIndent', 'textTransform', 'tabSize', 'textAlign', 'direction',
+  'overflowWrap', 'wordBreak', 'fontFeatureSettings',
 ] as const;
 
 /** Rendered caret height as a fraction of the line height. */
@@ -139,6 +140,7 @@ export const TextCaret: React.FC = () => {
   const current = useRef<CaretTarget | null>(null);
   const stretch = useRef(0);
   const measureQueued = useRef(false);
+  const hostRect = useRef<DOMRect | null>(null);
 
   useEffect(() => {
     const measure = () => {
@@ -178,6 +180,9 @@ export const TextCaret: React.FC = () => {
     document.addEventListener('click', queueMeasure, true);
     // Scrolling a textarea moves its caret relative to the viewport.
     document.addEventListener('scroll', queueMeasure, true);
+    window.addEventListener('resize', queueMeasure);
+    window.visualViewport?.addEventListener('resize', queueMeasure);
+    window.visualViewport?.addEventListener('scroll', queueMeasure);
     window.addEventListener('blur', () => {
       target.current = null;
     });
@@ -189,6 +194,28 @@ export const TextCaret: React.FC = () => {
       last = now;
       const el = caretRef.current;
       const tgt = target.current;
+
+      // The caret's target goes stale whenever the focused field moves
+      // without an input event — sidebar collapse, window drag, modal
+      // transitions, layout shifts. A rect read per frame is cheap; only
+      // re-run the full mirror measurement when it actually changed.
+      const active = document.activeElement;
+      if (isCaretEditable(active)) {
+        const r = active.getBoundingClientRect();
+        const prev = hostRect.current;
+        if (
+          !prev ||
+          r.left !== prev.left ||
+          r.top !== prev.top ||
+          r.width !== prev.width ||
+          r.height !== prev.height
+        ) {
+          hostRect.current = r;
+          queueMeasure();
+        }
+      } else {
+        hostRect.current = null;
+      }
 
       if (el) {
         if (tgt) {
@@ -246,6 +273,9 @@ export const TextCaret: React.FC = () => {
       document.removeEventListener('keyup', queueMeasure, true);
       document.removeEventListener('click', queueMeasure, true);
       document.removeEventListener('scroll', queueMeasure, true);
+      window.removeEventListener('resize', queueMeasure);
+      window.visualViewport?.removeEventListener('resize', queueMeasure);
+      window.visualViewport?.removeEventListener('scroll', queueMeasure);
     };
   }, []);
 
