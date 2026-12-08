@@ -28,16 +28,22 @@
 
 **Quite** is an AI chat application for Windows, built around a simple idea: conversations should be flexible. You can work with different AI-compatible endpoints, customize the instructions used in a conversation, and explore alternate responses without losing the path you were already following.
 
-Quite is in active development. The first public release is available, and some parts of the application are still being polished.
+This README documents how the app actually works — the architecture, the data model, the request pipeline, and the file that implements each piece.
 
 ## Contents
 
 - [Highlights](#highlights)
+- [Architecture](#architecture)
+- [Data & storage](#data--storage)
 - [Conversation branching](#conversation-branching)
-- [AI providers and models](#ai-providers-and-models)
-- [Local data and security](#local-data-and-security)
-- [Download and installation](#download-and-installation)
-- [Getting started](#getting-started)
+- [AI request pipeline](#ai-request-pipeline)
+- [Compression & checkpoints](#compression--checkpoints)
+- [Theming](#theming)
+- [Markdown rendering](#markdown-rendering)
+- [Settings, roles & shortcuts](#settings-roles--shortcuts)
+- [Auto-updates](#auto-updates)
+- [Security model](#security-model)
+- [Screenshots](#screenshots)
 - [Development](#development)
 - [Project structure](#project-structure)
 - [Documentation](#documentation)
@@ -47,115 +53,194 @@ Quite is in active development. The first public release is available, and some 
 
 ## Highlights
 
-- **Branching conversations** — edit or regenerate a message to explore another direction while keeping the previous branch.
-- **Branch navigation** — move between sibling responses and choose which conversation path is active.
-- **Branch tree visualization** — inspect how a conversation has branched instead of treating the chat as one flat timeline.
-- **Conversation compression & checkpoints** — summarize long conversations into a checkpoint (Concise, Balanced, Detailed, or Custom presets) and incrementally compress only new messages after the last checkpoint.
-- **10 built-in Appearance themes** — 8 dark and 2 light themes (`Obsidian`, `Midnight`, `Nordic`, `Emerald`, `Rose`, `Amber`, `Slate`, `Void`, `Paper`, `Daylight`) with live color tokens and native Windows titlebar synchronization.
-- **Automatic in-app updates** — silent startup update check, release notes popup, live download progress bar, and one-click Restart & Install.
-- **Multiple AI endpoints** — configure and switch between different OpenAI-compatible API endpoints.
-- **Model selection** — configure the models exposed by each endpoint.
-- **Custom system roles** — create reusable instructions and choose the behavior you want for a conversation.
-- **Local conversation history** — conversations and application settings are persisted on your device.
-- **Streaming responses** — compatible endpoints can stream generated response text into the chat.
-- **Keyboard shortcuts** — use configurable shortcuts for common application actions.
-- **Desktop-first interface** — a focused Electron application with smooth message animations and theme-aware Markdown/syntax highlighting.
+- **Branching conversations** — messages form a tree via `parentId`; edit or regenerate any message to fork a new branch while the original is preserved (`src/services/branches.ts`).
+- **Branch map** — an interactive SVG visualization of the whole conversation tree with pan/zoom, keyboard panning, node dragging, and JSON/Markdown export (`src/components/chat/BranchDiagram.tsx`).
+- **Compression & checkpoints** — long conversations are summarized into checkpoint messages; subsequent requests only send new messages since the last checkpoint (`buildContextForAI` in `src/services/branches.ts`).
+- **10 theme families** — each ships dark and light variants resolved from `auto`/`dark`/`light` mode: Obsidian, Graphite, Aurora, Paper, Breeze, Forest, Snow (`src/services/themes.ts`).
+- **Multiple AI endpoints** — OpenAI-compatible `/chat/completions` endpoints with per-endpoint model lists and API keys (`src/services/ai.ts`).
+- **Streaming** — token-by-token responses through the Electron main process, with a `/__quite_proxy` Vite fallback for browser dev (`src/services/ai.ts`, `electron/ai.ts`, `vite.config.ts`).
+- **Custom system roles, keyboard shortcuts, smooth text caret** — all user-configurable (`src/services/shortcuts.ts`, `src/components/common/TextCaret.tsx`).
+- **Automatic in-app updates** — silent startup check via `electron-updater`, with a GitHub Releases fallback that downloads the installer with live progress (`electron/updater.ts`).
+
+## Architecture
+
+Quite is an Electron app with three layers:
+
+```
+┌─────────────────────────────────────────────────┐
+│ Renderer (React 19 + Vite + Tailwind v4)        │
+│   src/App.tsx — all app state & orchestration    │
+│   src/components/** — UI                         │
+│   src/services/** — storage, AI, themes, etc.    │
+├─────────────────────────────────────────────────┤
+│ Preload (contextBridge)                          │
+│   electron/preload.ts → window.electronAPI       │
+├─────────────────────────────────────────────────┤
+│ Main process (Node)                              │
+│   electron/main.ts — window, IPC, theme sync     │
+│   electron/db.ts — JSON persistence + safeStorage│
+│   electron/ai.ts — HTTP proxy + SSE streaming    │
+│   electron/updater.ts — auto-update pipeline     │
+└─────────────────────────────────────────────────┘
+```
+
+The renderer runs with Node integration disabled and context isolation enabled. It never touches the filesystem or the network directly for privileged work — everything goes through `window.electronAPI`, which `electron/preload.ts` exposes via `contextBridge`.
+
+### Why the proxy lives in the main process
+
+API keys must not be readable by arbitrary renderer code, and CORS would block direct browser-style requests to most endpoints. `electron/ai.ts` therefore owns all network I/O:
+
+- `ai:request` — one-shot POST proxy used for non-streaming calls.
+- `ai:start` / `ai:chunk` / `ai:done` / `ai:error` / `ai:aborted` — a streaming pipeline keyed by request id, with an `AbortController` map so `ai:abort` can cancel in-flight requests.
+
+The renderer picks a transport in `src/services/ai.ts`: `electronAPI.streamChat` when packaged, the Vite dev proxy at `/__quite_proxy` (defined by the `localAiProxy` plugin in `vite.config.ts`) when running `npm run dev`, or a direct `fetch` SSE fallback in plain-browser previews.
+
+### Main process responsibilities
+
+`electron/main.ts` handles:
+
+- Window state persistence (size/position) across restarts.
+- `app:set-theme` / `setTitleBarTheme` — syncs the native Windows titlebar with the active theme via `nativeTheme`.
+- `app:save-file` — native save dialog + file write, used by export and update downloads.
+- `app:open-external` — opens release pages and download URLs in the system browser.
+- Single-instance lock and `window.open` interception so external links can't spawn Electron windows.
+
+## Data & storage
+
+Two files live in Electron's `userData` directory, written atomically (tmp file + rename) by `electron/db.ts`:
+
+| File | Contents | Written by |
+| --- | --- | --- |
+| `quite_db.json` | `{ conversations, settings }` — conversations plus legacy settings blob | `db-save` IPC |
+| `settings.json` | Full settings incl. endpoints, models, API keys | `settings-save` IPC |
+
+### API key encryption
+
+`electron/db.ts` encrypts endpoint `apiKey` values with Electron `safeStorage` (OS keychain-backed) and stores them with an `enc:` prefix. `settings-load` decrypts before returning. If `safeStorage` is unavailable the value is stored as-is — encryption is best-effort, not a guarantee. **This encrypts keys only; conversations and other settings are stored in plaintext.**
+
+The renderer side is `src/services/storage.ts`:
+
+- `loadDatabase()` / `saveConversations()` — conversation persistence; falls back to `localStorage` key `quite_offline_backup` when the Electron bridge is absent.
+- `loadSettings()` / `saveSettings()` — settings persistence via `settingsLoad`/`settingsSave`, fallback `quite_settings`.
+- `defaultSettings`, `COMPRESSION_PRESETS`, `defaultCompressionSettings` — the canonical defaults merged in by `normalizeSettings()`, which also backfills missing fields when loading older data.
+- `cacheSessionKeys()` — keeps decrypted API keys in memory so requests never re-read the store per call.
 
 ## Conversation branching
 
-Most chat interfaces present a conversation as a single sequence. Quite stores messages as a tree: a message can have multiple child messages, allowing alternate replies and follow-up paths to coexist.
+The core data model is a **flat message array forming a tree**: every `ChatMessage` has an optional `parentId`, and `Conversation.activeLeafId` points at the currently active tip. All tree logic lives in `src/services/branches.ts`:
 
-For example, you can:
+| Function | Purpose |
+| --- | --- |
+| `getActivePath(messages, activeLeafId)` | Walks `parentId` links from the leaf to the root, returning the active conversation in order. |
+| `getPathTo(messages, id)` | Same walk to an arbitrary message — used for edit/regenerate context. |
+| `getSiblings(messages, id)` | Children of a message's parent — powers the "‹ 1/3 ›" branch switcher. |
+| `deepestLeaf(messages)` | Follows first/last children to find a leaf when `activeLeafId` is missing. |
+| `migrateConversation()` | Repairs legacy/corrupt trees on load (dangling parents, cycles). |
+| `layoutTree()` | Computes x/y positions for every node — feeds the branch map SVG. |
+| `buildContextForAPI()` | See [Compression](#compression--checkpoints). |
+| `estimateTokens()` | Rough token estimate for the context-usage meter. |
 
-1. Ask a question and receive a response.
-2. Edit your message or regenerate the response.
-3. Explore the new direction without discarding the earlier response.
-4. Switch between sibling responses and continue from the branch you prefer.
-5. Open the branch visualization to understand the conversation structure.
+### How branching works in the UI
 
-This makes it easier to compare ideas, try different prompts, and explore alternatives while retaining the original context.
+`src/App.tsx` owns all conversation state. Three actions create branches:
 
-### Screenshots
+- **Regenerate** (`handleRegenerate`) — appends a new assistant sibling under the same parent; the old response stays reachable via the sibling switcher.
+- **Edit & resend** — clones the user message as a new sibling and attaches a fresh assistant reply beneath it.
+- **Fork to new chat** (`handleForkToNewChat`) — copies the path up to a message into a brand-new conversation.
+
+`src/components/chat/BranchDiagram.tsx` renders `layoutTree()` output as a pannable/zoomable SVG: wheel zoom around the cursor, WASD/arrow-key panning via a rAF velocity loop, draggable node subtrees, click-to-select, and export of either the selected branch or all branches to JSON/Markdown (`src/services/export.ts`).
+
+## AI request pipeline
+
+`src/services/ai.ts` is the single entry point for model calls:
+
+1. **Endpoint resolution** — `normalizeBaseUrl()` coerces user input into a valid base URL; `buildHeaders()` attaches `Authorization: Bearer <key>` (the literal `"none"` sentinel means "no key") plus OpenRouter referer headers when the host matches.
+2. **API key lookup** — `resolveApiKey()` checks session-cached keys first, then the endpoint config.
+3. **Transport** — `streamChat` via Electron → `/__quite_proxy` in dev → direct SSE `fetch`.
+4. **High-level helpers** — `sendChatMessage()` streams a reply token-by-token; `generateChatTitle()` produces a short title after the first exchange; `compressConversationMessages()` asks the model to summarize history for checkpoints.
+
+In the renderer, `App.tsx` orchestrates each send:
+
+- `handleSendMessage` appends the user message plus an empty assistant placeholder, calls `sendChatMessage`, and streams chunks into the placeholder via `commitAssistantReply`.
+- `handleRegenerate`/`handleEditResend` reuse `getPathTo()` so only the active branch's context is sent.
+- `handleStop` invokes `ai:abort` through the preload bridge; partial content is committed rather than discarded.
+- `handleCompressConversation` writes a checkpoint message and rewires `firstKept.parentId` so the compressed region is skipped on future requests.
+
+## Compression & checkpoints
+
+`buildContextForAPI(messages, activeLeafId, compression)` in `src/services/branches.ts` decides what the model actually sees:
+
+- **`from_checkpoint`** — finds the last message with `isCheckpoint`, sends its `compressedSummary` plus everything after it.
+- **`keep_recent`** — sends the last N messages regardless of checkpoints.
+- **`off`** — sends the whole active path.
+
+`CompressionSettings` (`src/types/index.ts`) controls `mode`, `style` (`balanced`/`concise`/`detailed`/`custom`), `customInstructions`, `autoCompress` threshold, and `keepRecentCount`. Presets live in `COMPRESSION_PRESETS` in `src/services/storage.ts`.
+
+Checkpoint messages are marked with `isCheckpoint` + `isCompressionCheckpoint` + `compressedCount`/`compressedSummary`; manual checkpoints (bookmark button in the branch map) set only `isCheckpoint` and act as compression boundaries without summarizing.
+
+## Theming
+
+`src/services/themes.ts` is the single source of truth:
+
+- `THEMES` — 7 families × dark/light variants (Obsidian, Graphite, Aurora, Paper, Breeze, Forest, Snow).
+- `FONTS` — bundled variable fonts via `@fontsource-variable/*` imports in `src/index.css`.
+- `applyTheme()` — writes CSS custom properties (`--th-*`) onto `:root`, sets `data-mode`/`data-font`/`data-contrast`/`data-smooth-caret` attributes, and calls `electronAPI.setTitleBarTheme` to sync the native titlebar.
+- `themePreview()` — derives a mini palette used by the theme-picker cards in `AppearanceTab`.
+- `resolveVariantMode()` — maps `auto` to the OS preference.
+
+All UI colors are semantic tokens (`bg-th-panel`, `text-th-muted`, …) defined in the `@theme inline` block of `src/index.css`, so components never hardcode colors.
+
+## Markdown rendering
+
+There is **no markdown library** — `src/components/markdown/` implements a small custom renderer:
+
+- `blocks.tsx` — block-level parsing (headings, lists, tables, fenced code, quotes, hr).
+- `inline.tsx` — inline parsing (bold, italic, code spans, links).
+- `highlight.tsx` — hand-rolled syntax highlighter emitting `--syn-*` token colors that adapt to light/dark themes.
+
+This keeps the bundle small and guarantees output matches the theme system.
+
+## Settings, roles & shortcuts
+
+- **Settings** — `src/components/settings/SettingsModal.tsx` + `tabs/*`: endpoints/providers, compression, appearance, system roles, shortcuts, about/updates. Every change flows through `saveSettings()` → `settings-save` IPC.
+- **System roles** — built-in read-only presets plus user clones (`src/types` + settings tabs); `App.tsx` injects the active role's prompt as the system message.
+- **Shortcuts** — `src/services/shortcuts.ts` defines 12 rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
+- **Caret** — `src/components/common/TextCaret.tsx` is a Neovide-style animated caret that mirrors the real caret position via a hidden mirror div; gated by `settings.smoothCursor` (`html[data-smooth-caret]` in `index.css`).
+
+## Auto-updates
+
+`electron/updater.ts` runs a dual-path pipeline:
+
+1. **Packaged app** — `autoUpdater` (electron-updater) checks `latest.yml` on launch (silent, 3.5 s delay) and on demand. `autoDownload = false` so the user confirms; `autoInstallOnAppQuit = true`.
+2. **Fallback** — if the electron-updater check throws *or* emits a suppressed `error` event, `checkGithubFallback()` queries the GitHub Releases API (`src/services/releases.ts`), compares versions with `compareVersions()`, picks the Windows asset via `findWindowsAsset()`, and streams the `.exe` download through a `Transform` counter that emits throttled progress events.
+3. **UI** — `src/components/common/UpdateModal.tsx` + `AboutTab` render checking/available/progress/downloaded states; `updater:install` either calls `quitAndInstall` (auto mode) or opens the downloaded installer and quits (fallback mode).
+
+Dev builds skip `autoUpdater` entirely and use the GitHub fallback directly.
+
+## Security model
+
+- **Context isolation + no Node integration** in the renderer; all privileged operations go through the preload bridge.
+- **`safeStorage` encryption** for API keys at rest (`enc:` prefix in `settings.json`).
+- **No telemetry** — the app only talks to the AI endpoints you configure and (for updates) GitHub.
+- **External links** are forced through `shell.openExternal`; `window.open` is denied in `electron/main.ts`.
+- **Local-first** — conversations never leave the device except as prompt context sent to your chosen endpoint.
+
+See [docs/security.md](docs/security.md) for the full write-up.
+
+## Screenshots
 
 | Chat format & inline branching | Conversation branch map |
 | --- | --- |
 | ![Quite chat format with syntax-highlighted code and inline branch switcher](docs/screenshots/chat-format.png) | ![Quite conversation branch map showing active and alternate branches](docs/screenshots/branch-map.png) |
 
-## AI providers and models
-
-Quite is designed to work with configurable **OpenAI-compatible chat-completions endpoints**. Add an endpoint in Settings, provide its base URL, configure its available model IDs, and enter an API key if that service requires one.
-
-Examples of services or compatible servers you may be able to configure include:
-
-- OpenAI
-- OpenRouter
-- DeepSeek
-- Ollama (when exposed through a compatible API)
-- vLLM
-- Other services that implement the compatible chat-completions API
-
-Compatibility depends on the endpoint's API behavior and configuration. Quite does not provide AI models or API access; you connect it to the provider or server you choose.
-
-### Configure an endpoint
-
-1. Open **Settings** from the application sidebar.
-2. Go to the provider/endpoint settings.
-3. Add an endpoint and enter its base URL.
-4. Add an API key if the endpoint requires one.
-5. Configure the model IDs offered by that endpoint.
-6. Save the configuration and select the endpoint and model for your chat.
-
-For local servers, use the URL and API configuration exposed by that server.
-
-## Local data and security
-
-Quite is a desktop application and stores its application data in the local Electron user-data directory. The Electron main process handles persistence through a restricted preload bridge; the renderer runs with Node integration disabled and context isolation enabled.
-
-### API key protection
-
-- On supported systems, Quite uses Electron's `safeStorage` API to protect configured endpoint API keys using the operating system's available encryption facility.
-- API keys are decrypted by the main process when the application loads its saved settings.
-- When using the browser-preview fallback instead of the Electron desktop app, API keys are kept in memory for the session and are omitted from the local-storage backup.
-
-### Important storage detail
-
-Conversation history and ordinary application settings are stored locally in the application's data file. In the current implementation, the `safeStorage` encryption is applied to endpoint API-key values; it should **not** be interpreted as full-database or conversation-history encryption.
-
-When you use a hosted AI provider, the messages you send are transmitted to the endpoint you configured so that it can generate a response. Review that provider's privacy and data-handling policies before sending sensitive information.
-
-For implementation details, see [Security & Local Storage](docs/security.md).
-
-## Download and installation
-
-**[Get the latest Quite release](https://github.com/Slornex/Quite/releases/latest)**
-
-The current release workflow builds Windows x64 packages:
-
-| Package | Description |
-| --- | --- |
-| Windows installer (`.exe`) | Guided installation using the NSIS installer. |
-| Portable ZIP (`.zip`) | Compressed portable application package. |
-| Portable 7z (`.7z`) | 7-Zip portable application package. |
-
-1. Open the [latest release page](https://github.com/Slornex/Quite/releases/latest).
-2. Download the installer or portable package from the release assets.
-3. If you downloaded the installer, run it and follow the setup steps.
-4. Launch Quite from the installed application shortcut or the extracted portable folder.
-
-The installer allows you to choose an installation directory and creates Start Menu and desktop shortcuts.
-
-> **Updates:** Quite v1.1.0 includes automatic in-app updates via GitHub Releases. The app checks for updates on launch (or manually in **Settings → About**), displays release notes with a live download progress bar, and lets you restart to install.
-
-## Getting started
+## Development
 
 ### Requirements
 
-- Windows x64.
-- For development: Node.js 22 and npm.
+- Windows x64 for the packaged app.
+- Node.js `^20.19.0 || >=22.12.0` and npm (Electron 45 embeds Node 24 — `@types/node` tracks that).
 
 ### Run from source
-
-Clone the repository and install its dependencies:
 
 ```bash
 git clone https://github.com/Slornex/Quite.git
@@ -164,28 +249,49 @@ npm ci
 npm run dev
 ```
 
-## Development
+`npm run dev` starts Vite and Electron together; the `localAiProxy` plugin in `vite.config.ts` forwards `/__quite_proxy` requests so the dev renderer can reach AI endpoints without CORS issues.
 
-Common npm scripts from `package.json`:
+### Scripts
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start Vite and Electron in development mode |
-| `npm run build` | Type-check and build the renderer and Electron main process |
+| `npm run dev` | Start Vite + Electron in development mode |
+| `npm run build` | Type-check (`tsc`) and build renderer + Electron main/preload |
 | `npm run preview` | Preview the production Vite build |
 | `npm run pack:win` | Package an unpacked Windows build via `electron-builder` |
 | `npm run dist:win` | Build Windows installers (`.exe` NSIS, `.zip`, `.7z`) |
+
+### Release artifacts
+
+electron-builder (`package.json` → `build`) produces NSIS installer, ZIP, and 7z targets for Windows x64, published to GitHub Releases under provider `slornex/Quite`.
 
 ## Project structure
 
 ```text
 Quite/
-├── electron/       # Electron main process, preload, storage, and auto-updater
-├── src/            # React + TypeScript UI components and state
-├── docs/           # Architecture, features, development, and security docs
-├── public/         # Static assets and app icons
-├── scripts/        # Build and release helper scripts
-└── build/          # Installer icons and electron-builder resources
+├── electron/                    # Main process + preload
+│   ├── main.ts                  # Window lifecycle, IPC, theme sync
+│   ├── preload.ts               # contextBridge → window.electronAPI
+│   ├── db.ts                    # quite_db.json / settings.json + safeStorage
+│   ├── ai.ts                    # HTTP proxy + SSE streaming + abort
+│   └── updater.ts               # electron-updater + GitHub fallback
+├── src/
+│   ├── main.tsx                 # React entry
+│   ├── App.tsx                  # All app state & orchestration (~1.6k LOC)
+│   ├── types/index.ts           # Conversation, Message, Settings types
+│   ├── services/                # storage, ai, branches, themes,
+│   │                            # releases, export, keyStore, shortcuts
+│   ├── components/
+│   │   ├── chat/                # ChatArea, BranchDiagram
+│   │   ├── settings/            # SettingsModal + per-tab editors
+│   │   ├── markdown/            # Custom md renderer (blocks/inline/highlight)
+│   │   └── common/              # Modal, Toast, TextCaret, UpdateModal, …
+│   └── index.css                # Tailwind v4 theme tokens + animations
+├── docs/                        # Architecture, features, dev, security
+├── web/                         # Marketing/download site
+├── public/                      # Static assets and app icons
+├── scripts/                     # Build and release helpers
+└── build/                       # Installer icons and electron-builder resources
 ```
 
 ## Documentation
@@ -199,6 +305,8 @@ Quite/
 ## Known limitations
 
 - Prebuilt release installers currently target Windows (x64). On macOS and Linux, run Quite from source with `npm run dev`.
+- API-key encryption depends on `safeStorage` availability; without it keys are stored in plaintext.
+- Conversation history is not encrypted at rest.
 
 ## Contributing and support
 

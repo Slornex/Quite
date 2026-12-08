@@ -187,14 +187,26 @@ async function runUpdateCheck(silent: boolean) {
   try {
     if (app.isPackaged) {
       suppressAutoUpdaterError = true;
+      // checkForUpdates() reports failure via the 'error' event (which is
+      // suppressed above) rather than by rejecting, so watch for it and fall
+      // back to the GitHub Releases API in that case too.
+      let updaterErrored = false;
+      const onUpdaterError = () => {
+        updaterErrored = true;
+      };
+      autoUpdater.once('error', onUpdaterError);
       try {
         await autoUpdater.checkForUpdates();
+        if (updaterErrored) {
+          await checkGithubFallback(silent);
+        }
         return { ok: true };
       } catch {
         // Fallback to GitHub Releases API if latest.yml is missing or unreachable
         await checkGithubFallback(silent);
         return { ok: true };
       } finally {
+        autoUpdater.removeListener('error', onUpdaterError);
         suppressAutoUpdaterError = false;
       }
     } else {

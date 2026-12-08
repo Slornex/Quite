@@ -240,7 +240,9 @@ function normalizeSettings(raw: LegacySettings | undefined | null): AppSettings 
     systemRoles: mergeSystemRoles(settings.systemRoles),
     theme: normalizeThemeId(settings.theme),
     themeMode:
-      settings.themeMode === 'dark' || settings.themeMode === 'light'
+      settings.themeMode === 'auto' ||
+      settings.themeMode === 'dark' ||
+      settings.themeMode === 'light'
         ? settings.themeMode
         : 'dark',
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
