@@ -191,6 +191,13 @@ html[data-smooth-caret='on'] textarea:focus {
   scroll-behavior: smooth;
 }
 
+/* Chat scrolling must stay instant: programmatic bottom snaps and the
+   streaming/anchor animations assign scrollTop every frame, and the global
+   smooth behavior would turn each snap into a visible top→bottom glide. */
+.scroll-instant {
+  scroll-behavior: auto !important;
+}
+
 /* Only the chat scroll area reserves the gutter to prevent layout shifts
    when the sidebar toggles. Everything else (modals, map, etc.) uses auto
    so no visible line appears when popups are open. */
@@ -360,6 +367,40 @@ textarea,
    has been measured with real bubble sizes. */
 .chat-settling .cv-bubble {
   content-visibility: visible;
+}
+
+/* Slow orbit loader shown while a conversation is being opened. Only the
+   arm rotates (transform), so it stays cheap on the main thread. */
+.chat-open-orbit {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 9999px;
+  border: 1.5px solid var(--th-border);
+}
+.chat-open-orbit-arm {
+  position: absolute;
+  inset: 0;
+  animation: chat-open-orbit-spin 1.7s linear infinite;
+}
+.chat-open-orbit-dot {
+  position: absolute;
+  top: -3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 9999px;
+  background: var(--th-accent);
+}
+@keyframes chat-open-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.chat-open-loader-hidden .chat-open-orbit-arm {
+  animation-play-state: paused;
 }
 
 @keyframes edit-pop-in {

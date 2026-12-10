@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowUp,
   ArrowDown,
@@ -126,6 +127,16 @@ const LoadingIndicator: React.FC = () => {
   );
 };
 
+// Lightweight orbit loader for opening a chat — transform-only so it costs
+// almost nothing while the message list is being measured.
+const ChatOpenLoader: React.FC = () => (
+  <span className="chat-open-orbit" aria-hidden="true">
+    <span className="chat-open-orbit-arm">
+      <span className="chat-open-orbit-dot" />
+    </span>
+  </span>
+);
+
 export const ChatArea: React.FC<ChatAreaProps> = ({
   messages,
   allMessages,
@@ -176,15 +187,20 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const anchorMessageIdRef = useRef<string | null>(null);
   const pendingFocusIdRef = useRef<string | null>(null);
   const bottomSpacerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
   const ignoreScrollEventRef = useRef<boolean>(false);
   const anchorRafRef = useRef<number | null>(null);
   const anchorLastScrollTopRef = useRef<number>(0);
   const scrollRaf = useRef<number | null>(null);
   const conversationKeyRef = useRef<string>('');
+  const openFramesRef = useRef<number[]>([]);
   const [showScrollButton, setShowScrollButton] = useState(false);
   // True for the two frames after a conversation switch: bubbles render
   // with real sizes so scrollHeight is accurate for the jump to the end.
   const [isSettling, setIsSettling] = useState(false);
+  // Covers the chat while a conversation switch is being positioned at the
+  // bottom, so the true scroll height is measured before anything is seen.
+  const [chatReadyKey, setChatReadyKey] = useState<string>('');
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -296,6 +312,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [tree]);
 
   const lastMessage = messages[messages.length - 1];
+  const chatKey = conversationId ?? messages[0]?.id ?? 'empty';
+  const isOpeningChat =
+    messages.length > 0 && chatKey !== chatReadyKey && !pendingFocusIdRef.current;
 
   // Size the composer before the scroll effect measures the message list.
   useLayoutEffect(() => {
@@ -388,75 +407,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     anchorMessageIdRef.current = null;
   };
 
-  const updateAnchorSpacer = (
-    el: HTMLDivElement,
-    messageId: string,
-    setScroll = true
-  ): number | null => {
-    const spacer = bottomSpacerRef.current;
-    if (!spacer) return null;
-    const row = el.querySelector(`[data-message-id="${messageId}"]`);
-    if (!(row instanceof HTMLElement)) return null;
-    const elRect = el.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    const rowTop = rowRect.top - elRect.top + el.scrollTop;
-    const offset = Math.min(120, Math.max(56, el.clientHeight * 0.16));
-    const targetScrollTop = Math.max(0, rowTop - offset);
-    const spacerHeight = spacer.offsetHeight;
-    const baseScrollHeight = el.scrollHeight - spacerHeight;
-    const neededScrollHeight = targetScrollTop + el.clientHeight;
-    spacer.style.height = `${Math.max(0, neededScrollHeight - baseScrollHeight)}px`;
-    if (setScroll) {
-      ignoreScrollEventRef.current = true;
-      el.scrollTop = targetScrollTop;
-    }
-    return targetScrollTop;
-  };
-
-  const animateAnchorScroll = (el: HTMLDivElement, target: number) => {
-    if (anchorRafRef.current !== null) cancelAnimationFrame(anchorRafRef.current);
-    const start = el.scrollTop;
-    const delta = target - start;
-    if (Math.abs(delta) < 2) {
-      el.scrollTop = target;
-      anchorLastScrollTopRef.current = target;
-      return;
-    }
-    const duration = Math.min(320, Math.max(160, Math.abs(delta) * 0.4));
-    const startTime = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - startTime) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const next = start + delta * eased;
-      anchorLastScrollTopRef.current = next;
-      ignoreScrollEventRef.current = true;
-      el.scrollTop = next;
-      if (t < 1) {
-        anchorRafRef.current = requestAnimationFrame(step);
-      } else {
-        anchorRafRef.current = null;
-      }
-    };
-    anchorRafRef.current = requestAnimationFrame(step);
-  };
-
-  // Anchor the just-sent user message near the top of the viewport. Temporary
-  // bottom space lets it scroll up before the reply has grown enough; that
-  // space shrinks as real reply content arrives.
-  const anchorToMessage = (messageId: string) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    anchorMessageIdRef.current = messageId;
-    anchorActiveRef.current = true;
-    stickToBottom.current = false;
-    stopAutoScroll();
-    setIsSettling(true);
-    setShowScrollButton(true);
-    const target = updateAnchorSpacer(el, messageId, false);
-    if (target !== null) animateAnchorScroll(el, target);
-    requestAnimationFrame(() => setIsSettling(false));
-  };
-
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -478,44 +428,52 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       stickToBottom.current = true;
       setIsSettling(true);
       if (focusId) {
-        requestAnimationFrame(() => {
-          anchorToMessage(focusId);
-          requestAnimationFrame(() => setIsSettling(false));
+        // Sends just land at the bottom — no loader, no top anchor.
+        setChatReadyKey(key);
+        const f = requestAnimationFrame(() => {
+          if (conversationKeyRef.current !== key) return;
+          const el2 = scrollRef.current;
+          if (el2) scrollContentToBottom(el2);
+          setIsSettling(false);
         });
+        openFramesRef.current.push(f);
       } else {
+        // Invalidate readiness up front so even a rapid A→B→A switch shows
+        // the loader instead of flashing stale scroll position.
+        openFramesRef.current.forEach(cancelAnimationFrame);
+        openFramesRef.current = [];
+        setChatReadyKey('');
         el.scrollTop = el.scrollHeight;
         // content-visibility bubbles report estimated heights until rendered,
         // so re-measure once they paint with real sizes, then re-enable skip.
-        requestAnimationFrame(() => {
+        const f1 = requestAnimationFrame(() => {
+          if (conversationKeyRef.current !== key) return;
           const el2 = scrollRef.current;
           if (el2) el2.scrollTop = el2.scrollHeight;
-          requestAnimationFrame(() => setIsSettling(false));
+          const f2 = requestAnimationFrame(() => {
+            if (conversationKeyRef.current !== key) return;
+            // Force the content-visibility estimates to apply while the
+            // loader is still up, re-pin to the bottom, then reveal.
+            flushSync(() => setIsSettling(false));
+            const el3 = scrollRef.current;
+            if (el3) scrollContentToBottom(el3);
+            setChatReadyKey(key);
+          });
+          openFramesRef.current.push(f2);
         });
+        openFramesRef.current.push(f1);
       }
       return;
     }
 
     if (focusId) {
-      anchorToMessage(focusId);
-      return;
-    }
-    if (anchorActiveRef.current) {
-      // Keep the sent message pinned near the top by shrinking temporary
-      // bottom space as the reply grows. Once real content provides enough
-      // room, release to normal bottom-follow.
-      const anchorId = anchorMessageIdRef.current;
-      if (anchorId) {
-        updateAnchorSpacer(el, anchorId, anchorRafRef.current === null);
-      }
-      // Don't measure release distance mid-animation — scrollTop is still
-      // travelling toward the anchor and would look like a huge overflow.
-      if (anchorRafRef.current !== null) return;
-      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-      if (distanceFromBottom <= 24) return;
+      // Sent message: stay pinned to the bottom and let the stream glide.
       anchorActiveRef.current = false;
       anchorMessageIdRef.current = null;
       if (bottomSpacerRef.current) bottomSpacerRef.current.style.height = '0px';
       stickToBottom.current = true;
+      scrollContentToBottom(el);
+      return;
     }
     if (!stickToBottom.current) return;
     if (isLoading || isCompressing) {
@@ -575,6 +533,21 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setShowScrollButton(distanceFromBottom > 200);
   };
 
+  // Align the real bottom of the message content (not estimated scrollHeight)
+  // to the bottom of the viewport, preserving the scroll container's padding.
+  const scrollContentToBottom = (el: HTMLDivElement) => {
+    const content = contentRef.current;
+    if (!content) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const elRect = el.getBoundingClientRect();
+    const contentRect = content.getBoundingClientRect();
+    const contentBottom = contentRect.bottom - elRect.top + el.scrollTop;
+    const paddingBottom = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+    el.scrollTop = Math.max(0, contentBottom - el.clientHeight + paddingBottom);
+  };
+
   const scrollToBottom = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -584,7 +557,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     stickToBottom.current = true;
     setShowScrollButton(false);
     // Instant scroll to bottom
-    el.scrollTop = el.scrollHeight;
+    scrollContentToBottom(el);
   };
 
   // Hide scroll button when user starts scrolling manually
@@ -900,15 +873,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
 
         {/* Messages Scroll Area */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
         <div
           ref={scrollRef}
           data-chat-scroll
           onScroll={handleScroll}
           onWheel={handleWheel}
           onTouchStart={handleWheel}
-          className={`flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
+          className={`scroll-instant flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
         >
-          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto space-y-8 sm:space-y-10">
+          <div ref={contentRef} className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto space-y-8 sm:space-y-10">
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
@@ -1019,6 +993,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             )}
           </div>
           <div ref={bottomSpacerRef} className="shrink-0" />
+        </div>
+        <div
+          className={`absolute inset-0 z-20 flex items-center justify-center bg-th-main transition-opacity duration-200 ease-out ${
+            isOpeningChat
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0 chat-open-loader-hidden'
+          }`}
+        >
+          <ChatOpenLoader />
+        </div>
         </div>
 
         {/* Scroll to bottom button */}

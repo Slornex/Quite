@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, ShortcutConfig, SystemRole } from '../../types';
-import { X, Globe, Cpu, Sliders, Keyboard, Info, Shrink, Palette } from 'lucide-react';
+import { X, Globe, Cpu, Sliders, Keyboard, Info, Shrink, Palette, Sparkles } from 'lucide-react';
 import { defaultShortcuts, resolveShortcuts } from '../../services/shortcuts';
 import { pushEscape } from '../../services/escape';
 import { normalizeBaseUrl } from '../../services/ai';
@@ -11,6 +11,7 @@ import { SystemRolesTab } from './tabs/SystemRolesTab';
 import { ShortcutsTab, SHORTCUT_FIELDS } from './tabs/ShortcutsTab';
 import { CompressionTab } from './tabs/CompressionTab';
 import { AppearanceTab } from './tabs/AppearanceTab';
+import { PersonalizationTab } from './tabs/PersonalizationTab';
 import { AboutTab } from './tabs/AboutTab';
 import { ProviderEditor } from './editors/ProviderEditor';
 import { SystemRoleEditor } from './editors/SystemRoleEditor';
@@ -19,13 +20,14 @@ import { ShortcutRecorder } from './ShortcutRecorder';
 import { ClearDataDialog } from './ClearDataDialog';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
-type SettingsTab = 'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'about';
+type SettingsTab = 'endpoints' | 'system' | 'shortcuts' | 'compression' | 'appearance' | 'personalization' | 'about';
 
 const SETTINGS_TABS: { id: SettingsTab; label: string; icon: React.ReactNode; section: 'ai' | 'app' | 'bottom' }[] = [
   { id: 'endpoints', label: 'Providers', icon: <Globe className="w-4 h-4" />, section: 'ai' },
   { id: 'system', label: 'Roles', icon: <Cpu className="w-4 h-4" />, section: 'ai' },
   { id: 'compression', label: 'Compression', icon: <Shrink className="w-4 h-4" />, section: 'ai' },
   { id: 'appearance', label: 'Appearance', icon: <Palette className="w-4 h-4" />, section: 'app' },
+  { id: 'personalization', label: 'Personalization', icon: <Sparkles className="w-4 h-4" />, section: 'app' },
   { id: 'shortcuts', label: 'Shortcuts', icon: <Keyboard className="w-4 h-4" />, section: 'app' },
   { id: 'about', label: 'About', icon: <Info className="w-4 h-4" />, section: 'bottom' },
 ];
@@ -242,6 +244,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       'system',
       'compression',
       'appearance',
+      'personalization',
       'shortcuts',
       'about',
     ];
@@ -673,6 +676,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Palette className="w-4 h-4" />
               Appearance
             </button>
+            <button onClick={() => setCurrentTab('personalization')} className={tabButtonClass('personalization')}>
+              <Sparkles className="w-4 h-4" />
+              Personalization
+            </button>
             <button onClick={() => setCurrentTab('shortcuts')} className={tabButtonClass('shortcuts')}>
               <Keyboard className="w-4 h-4" />
               Shortcuts
@@ -747,7 +754,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 smoothCursor={formData.smoothCursor}
                 textSizeScale={formData.textSizeScale}
                 messageWidthScale={formData.messageWidthScale}
-                personalizeChatTitles={formData.personalizeChatTitles ?? true}
                 onThemeSelect={(themeId) =>
                   // Every theme has dark + light variants now, so picking a
                   // theme never needs to change the color-scheme mode.
@@ -771,6 +777,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onMessageWidthScaleChange={(value) =>
                   commitForm((prev) => ({ ...prev, messageWidthScale: value }))
                 }
+              />
+            )}
+
+            {currentTab === 'personalization' && (
+              <PersonalizationTab
+                personalizeChatTitles={formData.personalizeChatTitles ?? true}
                 onPersonalizeChatTitlesChange={(enabled) =>
                   commitForm((prev) => ({ ...prev, personalizeChatTitles: enabled }))
                 }
