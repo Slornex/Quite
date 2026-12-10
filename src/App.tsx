@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
-import { defaultShortcuts, matchShortcut } from './services/shortcuts';
+import { defaultShortcuts, matchShortcut, resolveShortcuts } from './services/shortcuts';
 import { runEscape } from './services/escape';
 import { applyTheme, applyUiPreferences } from './services/themes';
 import { branchToNode, exportFileName, saveTextFile, toMarkdown } from './services/export';
@@ -9,7 +9,7 @@ import { useUpdater } from './hooks/useUpdater';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/chat/ChatArea';
 import { MarkdownContent } from './components/markdown/MarkdownContent';
-import { Modal, isModalOpen } from './components/common/Modal';
+import { Modal, isModalOpen, onModalStackChange } from './components/common/Modal';
 import { Toast } from './components/common/Toast';
 import { TextCaret } from './components/common/TextCaret';
 import { ThemedTooltip } from './components/common/ThemedTooltip';
@@ -167,9 +167,23 @@ export default function App() {
     (document.querySelector('[data-chat-input]') as HTMLElement | null)?.focus();
   }, [isSidebarOpen, isSettingsOpen, diagramOpen]);
 
+  // Hide the Windows title bar overlay when any modal/popup is open so the
+  // min/max/close buttons don't overlap popup content.
+  useEffect(() => {
+    const updateOverlay = () => {
+      const anyModalOpen = isSettingsOpen || diagramOpen || isModalOpen();
+      window.electronAPI?.setTitleBarOverlay?.(!anyModalOpen);
+    };
+    updateOverlay();
+    const unsubscribe = onModalStackChange(updateOverlay);
+    return () => {
+      unsubscribe();
+    };
+  }, [isSettingsOpen, diagramOpen]);
+
   // Global keyboard shortcuts
   useEffect(() => {
-    const sc = { ...defaultShortcuts, ...(settings.shortcuts || {}) };
+    const sc = resolveShortcuts(settings.shortcuts);
     // Migrate legacy state where model selector still used the focus-input key.
     if (sc.modelSelector && sc.modelSelector === sc.focusInput) {
       sc.modelSelector = defaultShortcuts.modelSelector;
@@ -266,6 +280,18 @@ export default function App() {
           .then((active) => {
             window.dispatchEvent(
               new CustomEvent('quite:compact-mode', { detail: Boolean(active) })
+            );
+          });
+        return;
+      }
+
+      if (matchShortcut(e, sc.alwaysOnTop)) {
+        e.preventDefault();
+        void window.electronAPI
+          ?.toggleAlwaysOnTop?.()
+          .then((active) => {
+            window.dispatchEvent(
+              new CustomEvent('quite:always-on-top', { detail: Boolean(active) })
             );
           });
         return;

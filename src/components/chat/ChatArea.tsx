@@ -11,6 +11,7 @@ import {
   Network,
   Shrink,
   PictureInPicture2,
+  Pin,
   Bookmark,
   Loader2,
   Square,
@@ -184,15 +185,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const msgMenuRef = useRef<HTMLDivElement>(null);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   const [compactMode, setCompactMode] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const topMenuRef = useRef<HTMLDivElement>(null);
 
-  // Keep the menu label in sync whether compact mode was toggled from the
-  // menu or via the configurable keyboard shortcut in App.
+  // Keep the menu labels in sync whether window modes were toggled from the
+  // menu or via the configurable keyboard shortcuts in App.
   useEffect(() => {
     const onCompact = (e: Event) =>
       setCompactMode(Boolean((e as CustomEvent<boolean>).detail));
+    const onTop = (e: Event) =>
+      setAlwaysOnTop(Boolean((e as CustomEvent<boolean>).detail));
     window.addEventListener('quite:compact-mode', onCompact);
-    return () => window.removeEventListener('quite:compact-mode', onCompact);
+    window.addEventListener('quite:always-on-top', onTop);
+    return () => {
+      window.removeEventListener('quite:compact-mode', onCompact);
+      window.removeEventListener('quite:always-on-top', onTop);
+    };
   }, []);
 
   // Latest-ref for App-supplied callbacks: keeps their identity stable so
@@ -247,7 +255,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const platform =
       window.electronAPI?.platform ||
       (/mac/i.test(ua) && !/windows/i.test(ua) ? 'darwin' : 'win32');
-    return platform === 'darwin' ? 12 : 150;
+    // Win11 caption buttons are ~46px each (≈138px total); 140 keeps a
+    // hair of clearance without a wide dead gap after the menu button.
+    return platform === 'darwin' ? 12 : 140;
   }, []);
 
   const tree = allMessages ?? messages;
@@ -284,7 +294,34 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    // Recalled history entries land with the caret at the end.
+    if (caretEndRef.current) {
+      caretEndRef.current = false;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }, [input]);
+
+  // Composer history: ArrowUp at the caret start recalls previously sent
+  // user messages (oldest→newest); ArrowDown steps forward and past the
+  // newest restores the stashed draft. Derived from the conversation, so
+  // it resets automatically per chat and needs no extra storage.
+  const sentHistory = useMemo(
+    () =>
+      (allMessages ?? messages)
+        .filter((m) => m.role === 'user' && m.content.trim())
+        .map((m) => m.content),
+    [allMessages, messages]
+  );
+  const [historyIdx, setHistoryIdx] = useState<number | null>(null);
+  const draftRef = useRef('');
+  const caretEndRef = useRef(false);
+
+  // Switching chats abandons any in-progress history browse.
+  useEffect(() => {
+    setHistoryIdx(null);
+    draftRef.current = '';
+  }, [conversationId]);
 
   const stopAutoScroll = () => {
     if (scrollRaf.current !== null) {
@@ -400,7 +437,63 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setShowScrollButton(distanceFromBottom > 200 && !stickToBottom.current);
   };
 
+  const recallHistory = (dir: -1 | 1) => {
+    if (dir === -1) {
+      if (sentHistory.length === 0) return;
+      if (historyIdx === null) draftRef.current = input;
+      const next =
+        historyIdx === null ? sentHistory.length - 1 : Math.max(historyIdx - 1, 0);
+      setHistoryIdx(next);
+      caretEndRef.current = true;
+      onInputChange(sentHistory[next]);
+    } else {
+      if (historyIdx === null) return;
+      const next = historyIdx + 1;
+      if (next >= sentHistory.length) {
+        setHistoryIdx(null);
+        caretEndRef.current = true;
+        onInputChange(draftRef.current);
+      } else {
+        setHistoryIdx(next);
+        caretEndRef.current = true;
+        onInputChange(sentHistory[next]);
+      }
+    }
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // History recall only hijacks Up/Down when the caret sits at the very
+    // start (Up) or while browsing (Down) — normal caret movement elsewhere.
+    if (
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      const el = e.currentTarget;
+      const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
+      // While browsing, Up keeps walking back even though the caret sits
+      // at the end of the recalled message.
+      if (e.key === 'ArrowUp' && (historyIdx !== null || atStart)) {
+        e.preventDefault();
+        recallHistory(-1);
+        return;
+      }
+      if (e.key === 'ArrowDown' && historyIdx !== null) {
+        e.preventDefault();
+        recallHistory(1);
+        return;
+      }
+    }
+    if (e.key === 'Escape' && historyIdx !== null) {
+      // Second Escape press peels the history browse before anything else.
+      e.stopPropagation();
+      setHistoryIdx(null);
+      caretEndRef.current = true;
+      onInputChange(draftRef.current);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       onSend();
@@ -503,12 +596,22 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           </div>
 
           <div className="flex items-center gap-1">
+            {/* Always-on-top indicator — animates in/out with the state. */}
+            <span
+              title="Always on top"
+              aria-hidden={!alwaysOnTop}
+              className={`flex items-center overflow-hidden transition-all duration-200 ease-out ${
+                alwaysOnTop ? 'w-5 opacity-100' : 'w-0 opacity-0'
+              }`}
+            >
+              <Pin className="w-3.5 h-3.5 text-th-accent shrink-0 rotate-45" />
+            </span>
             <div className="relative" ref={topMenuRef}>
               <button
                 onClick={() => setTopMenuOpen((v) => !v)}
                 title="More options"
                 aria-label="More options"
-                className="flex items-center justify-center w-8 h-8 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors no-drag cursor-pointer"
+                className="flex items-center justify-center w-7 h-7 rounded-lg text-th-muted hover:text-th-text hover:bg-th-surface transition-colors no-drag cursor-pointer"
               >
                 <MoreVertical className="w-4 h-4" />
               </button>
@@ -565,6 +668,27 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     <span>{compactMode ? 'Exit compact mode' : 'Compact mode'}</span>
                   </button>
 
+                  {/* Always-on-top window lock (toggle) */}
+                  <button
+                    onClick={() => {
+                      void window.electronAPI
+                        ?.toggleAlwaysOnTop?.()
+                        .then((active) => {
+                          window.dispatchEvent(
+                            new CustomEvent('quite:always-on-top', {
+                              detail: Boolean(active),
+                            })
+                          );
+                        });
+                      setTopMenuOpen(false);
+                    }}
+                    title="Keep the window above all others"
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-sm text-th-text hover:bg-th-surface transition-colors cursor-pointer no-drag"
+                  >
+                    <Pin className="w-4 h-4 text-th-muted shrink-0" />
+                    <span>{alwaysOnTop ? 'Unpin window' : 'Keep on top'}</span>
+                  </button>
+
                   <div className="border-t border-th-border" />
 
                   {/* Text size slider */}
@@ -619,7 +743,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onScroll={handleScroll}
           onWheel={handleWheel}
           onTouchStart={handleWheel}
-          className={`flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
+          className={`flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
         >
           <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto space-y-8 sm:space-y-10">
             {messages.length === 0 ? (
@@ -755,7 +879,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 data-chat-input="true"
                 rows={1}
                 value={input}
-                onChange={(e) => onInputChange(e.target.value)}
+                onChange={(e) => {
+                  // Real typing (not a history recall — those don't fire
+                  // DOM change events) exits browse mode.
+                  setHistoryIdx(null);
+                  onInputChange(e.target.value);
+                }}
                 onKeyDown={handleKeyDown}
                 placeholder="Message Quite..."
                 className="w-full bg-transparent text-th-text placeholder:text-th-muted text-sm pt-3.5 pb-3 pl-4 pr-12 resize-none focus:outline-none max-h-48"

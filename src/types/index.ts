@@ -58,6 +58,7 @@ export interface ShortcutConfig {
   toggleMap: string;
   focusMapSearch: string;
   compactMode: string;
+  alwaysOnTop: string;
   compress: string;
   searchChats: string;
   copyLastReply: string;
@@ -213,6 +214,10 @@ export interface ElectronAPI {
   }) => void;
   /** Toggle compact window mode; resolves to whether compact is now active. */
   toggleCompactMode?: () => Promise<boolean>;
+  /** Toggle always-on-top; resolves to whether it is now active. */
+  toggleAlwaysOnTop?: () => Promise<boolean>;
+  /** Show/hide the Windows title bar overlay (min/max/close buttons). */
+  setTitleBarOverlay?: (visible: boolean) => void;
   updater?: {
     getVersion: () => Promise<string>;
     checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;

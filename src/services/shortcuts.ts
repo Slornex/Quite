@@ -8,7 +8,8 @@ export const defaultShortcuts: ShortcutConfig = {
   newChat: 'Ctrl+N',
   toggleMap: 'Ctrl+M',
   focusMapSearch: '/',
-  compactMode: 'Ctrl+L',
+  compactMode: 'Ctrl+K',
+  alwaysOnTop: 'Ctrl+L',
   compress: 'Ctrl+.',
   searchChats: 'Ctrl+/',
   copyLastReply: 'Ctrl+Shift+C',
@@ -16,6 +17,16 @@ export const defaultShortcuts: ShortcutConfig = {
   nextChat: 'Ctrl+Shift+]',
   prevChat: 'Ctrl+Shift+[',
 };
+
+// Merge saved shortcuts over defaults, applying migrations for keys whose
+// defaults were repurposed (e.g. Ctrl+L moved from compact to always-on-top).
+export function resolveShortcuts(saved?: Partial<ShortcutConfig> | null): ShortcutConfig {
+  const merged = { ...defaultShortcuts, ...(saved || {}) };
+  if (merged.compactMode === 'Ctrl+L') {
+    merged.compactMode = defaultShortcuts.compactMode;
+  }
+  return merged;
+}
 
 const MODIFIER_KEYS = ['control', 'meta', 'alt', 'shift'];
 

@@ -21,6 +21,18 @@ const modalStack: symbol[] = [];
 /** True while any Modal is mounted (used by App's Escape "back" fallback). */
 export const isModalOpen = () => modalStack.length > 0;
 
+// Notify listeners when the modal stack changes (for title bar overlay sync).
+const modalListeners = new Set<() => void>();
+export const onModalStackChange = (listener: () => void): (() => void) => {
+  modalListeners.add(listener);
+  return () => {
+    modalListeners.delete(listener);
+  };
+};
+const notifyModalStackChange = () => {
+  modalListeners.forEach((l) => l());
+};
+
 /**
  * Shared modal scaffolding: dimmed backdrop + centered card with dialog
  * semantics — Escape/backdrop dismissal, initial focus, and a Tab focus trap.
@@ -44,6 +56,7 @@ export const Modal: React.FC<ModalProps> = ({
 
     const id = Symbol('modal');
     modalStack.push(id);
+    notifyModalStackChange();
     const isTopmost = () => modalStack[modalStack.length - 1] === id;
 
     // Move focus into the dialog so keyboard users land inside it.
@@ -81,7 +94,10 @@ export const Modal: React.FC<ModalProps> = ({
     return () => {
       document.removeEventListener('keydown', onKeyDown, true);
       const i = modalStack.indexOf(id);
-      if (i !== -1) modalStack.splice(i, 1);
+      if (i !== -1) {
+        modalStack.splice(i, 1);
+        notifyModalStackChange();
+      }
     };
   }, []);
 

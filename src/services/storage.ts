@@ -1,6 +1,6 @@
 import { DatabaseSchema, AppSettings, CompressionSettings, CompressionStyle, Conversation, SystemRole } from '../types';
 import { sessionKeys } from './keyStore';
-import { defaultShortcuts } from './shortcuts';
+import { defaultShortcuts, resolveShortcuts } from './shortcuts';
 import { normalizeThemeId, isFontId } from './themes';
 import { migrateConversation } from './branches';
 
@@ -254,7 +254,7 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
     highContrastText: settings.highContrastText ?? true,
     smoothCursor: settings.smoothCursor ?? true,
-    shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+    shortcuts: resolveShortcuts(settings.shortcuts),
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     textSizeScale: settings.textSizeScale ?? 1.1,
     messageWidthScale: settings.messageWidthScale ?? 1.0,

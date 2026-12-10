@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppSettings, AppUpdateState, CompressionSettings, EndpointConfig, ShortcutConfig, SystemRole } from '../../types';
 import { X, Globe, Cpu, Sliders, Keyboard, Info, Shrink, Palette } from 'lucide-react';
-import { defaultShortcuts } from '../../services/shortcuts';
+import { defaultShortcuts, resolveShortcuts } from '../../services/shortcuts';
 import { pushEscape } from '../../services/escape';
 import { normalizeBaseUrl } from '../../services/ai';
 import { defaultSettings, defaultCompressionSettings } from '../../services/storage';
@@ -62,7 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [currentTab, setCurrentTab] = useState<SettingsTab>('endpoints');
   const [formData, setFormData] = useState<AppSettings>({
     ...settings,
-    shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+    shortcuts: resolveShortcuts(settings.shortcuts),
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
   });
   // Mirror of formData so commitForm can compute the next value synchronously
@@ -194,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!isOpen) return;
     setFormData({
       ...settings,
-      shortcuts: { ...defaultShortcuts, ...(settings.shortcuts || {}) },
+      shortcuts: resolveShortcuts(settings.shortcuts),
       compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     });
     setCurrentTab('endpoints');
@@ -699,7 +699,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ) : (
           <div
             key={providerDraft ? 'provider-editor' : currentTab}
-            className="flex-1 p-6 overflow-y-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
+            className="flex-1 p-6 overflow-y-auto scrollbar-gutter-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
           >
             {currentTab === 'endpoints' && (
               <ProvidersTab

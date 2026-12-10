@@ -25,6 +25,11 @@ export const SHORTCUT_FIELDS: { key: keyof ShortcutConfig; label: string; desc: 
     desc: 'Toggle the window to minimum width, full height, docked right.',
   },
   {
+    key: 'alwaysOnTop',
+    label: 'Keep on top',
+    desc: 'Pin the window above all other windows.',
+  },
+  {
     key: 'compress',
     label: 'Compress conversation',
     desc: 'Compress the active chat into a checkpoint.',

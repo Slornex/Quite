@@ -183,10 +183,15 @@ html[data-smooth-caret='on'] textarea:focus {
   scroll-behavior: smooth;
 }
 
-/* Keep the scrollbar gutter reserved so toggling the sidebar never shifts
-   the chat horizontally. */
-html {
+/* Only the chat scroll area reserves the gutter to prevent layout shifts
+   when the sidebar toggles. Everything else (modals, map, etc.) uses auto
+   so no visible line appears when popups are open. */
+.scrollbar-gutter-stable {
   scrollbar-gutter: stable;
+}
+
+.scrollbar-gutter-auto {
+  scrollbar-gutter: auto;
 }
 
 .scrollbar-slim-x {

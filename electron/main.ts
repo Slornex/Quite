@@ -295,6 +295,45 @@ ipcMain.handle('window:toggle-compact', (event) => {
   }
 });
 
+// Always-on-top: pins the window above all normal windows until toggled off.
+ipcMain.handle('window:toggle-always-on-top', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return false;
+  try {
+    const next = !win.isAlwaysOnTop();
+    // 'screen-saver' keeps the window above regular and maximized windows.
+    win.setAlwaysOnTop(next, 'screen-saver');
+    return next;
+  } catch (err) {
+    console.error('Failed to toggle always-on-top:', err);
+    return win.isAlwaysOnTop();
+  }
+});
+
+// Hide/show the Windows title bar overlay (min/max/close buttons) when
+// modals are open so they don't overlap popup content. Only applies on
+// Windows where titleBarOverlay is used.
+ipcMain.handle('window:set-title-bar-overlay', (event, visible: boolean) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return;
+  // Only Windows uses titleBarOverlay; macOS/Linux have native controls
+  if (process.platform !== 'win32') return;
+  try {
+    if (visible) {
+      win.setTitleBarOverlay({
+        color: '#00000000',
+        symbolColor: '#a1a1aa',
+        height: 36,
+      });
+    } else {
+      // Height 0 removes the buttons entirely from the title bar
+      win.setTitleBarOverlay({ height: 0 });
+    }
+  } catch (err) {
+    console.error('Failed to set title bar overlay:', err);
+  }
+});
+
 ipcMain.handle('app:open-external', async (_event, url: string) => {
   try {
     const parsed = new URL(url);

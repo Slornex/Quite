@@ -66,6 +66,8 @@ const api: ElectronAPI = {
   saveFile: (opts) => ipcRenderer.invoke('app:save-file', opts),
   setTitleBarTheme: (payload) => ipcRenderer.send('app:set-theme', payload),
   toggleCompactMode: () => ipcRenderer.invoke('window:toggle-compact'),
+  toggleAlwaysOnTop: () => ipcRenderer.invoke('window:toggle-always-on-top'),
+  setTitleBarOverlay: (visible: boolean) => ipcRenderer.invoke('window:set-title-bar-overlay', visible),
   updater: {
     getVersion: () => ipcRenderer.invoke('updater:get-version'),
     checkForUpdates: (silent = false) => ipcRenderer.invoke('updater:check', silent),
