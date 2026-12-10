@@ -188,6 +188,7 @@ QUALITY BAR
   compression: defaultCompressionSettings,
   textSizeScale: DEFAULT_TEXT_SIZE_SCALE,
   messageWidthScale: DEFAULT_MESSAGE_WIDTH_SCALE,
+  personalizeChatTitles: true,
 };
 
 const initialDb: DatabaseSchema = {
@@ -258,6 +259,7 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     textSizeScale: settings.textSizeScale ?? 1.1,
     messageWidthScale: settings.messageWidthScale ?? 1.0,
+    personalizeChatTitles: settings.personalizeChatTitles ?? true,
   };
 }
 

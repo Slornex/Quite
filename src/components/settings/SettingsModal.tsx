@@ -747,6 +747,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 smoothCursor={formData.smoothCursor}
                 textSizeScale={formData.textSizeScale}
                 messageWidthScale={formData.messageWidthScale}
+                personalizeChatTitles={formData.personalizeChatTitles ?? true}
                 onThemeSelect={(themeId) =>
                   // Every theme has dark + light variants now, so picking a
                   // theme never needs to change the color-scheme mode.
@@ -769,6 +770,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }
                 onMessageWidthScaleChange={(value) =>
                   commitForm((prev) => ({ ...prev, messageWidthScale: value }))
+                }
+                onPersonalizeChatTitlesChange={(enabled) =>
+                  commitForm((prev) => ({ ...prev, personalizeChatTitles: enabled }))
                 }
               />
             )}

@@ -98,6 +98,7 @@ export const MessageRow = React.memo(function MessageRow({
         </div>
       )}
       <div
+        data-message-id={m.id}
         className={`message-enter group flex gap-4 items-start w-full min-w-0 ${
           isUser ? 'justify-end' : 'justify-start'
         }`}

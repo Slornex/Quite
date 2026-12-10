@@ -139,6 +139,8 @@ export interface AppSettings {
   textSizeScale?: number;
   /** Scale factor for chat message width limits (1.0 = 100%, 1.15 = 115%). */
   messageWidthScale?: number;
+  /** Use the model to generate personalized titles for new chats. */
+  personalizeChatTitles?: boolean;
 }
 
 export interface DatabaseSchema {

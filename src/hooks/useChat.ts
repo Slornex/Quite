@@ -555,6 +555,11 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     persistState(updatedConvs, settingsRef.current);
     setInput('');
     setIsLoading(true);
+    // Let ChatArea anchor the viewport on the sent message instead of the
+    // streaming bottom so the new prompt stays in focus.
+    window.dispatchEvent(
+      new CustomEvent('quite:focus-message', { detail: userMessage.id })
+    );
 
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
@@ -612,7 +617,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         }
       }
 
-      if (isFirstMessage) {
+      if (isFirstMessage && settingsRef.current.personalizeChatTitles !== false) {
         void generateTitleForConversation(
           targetConv.id,
           userMessage.content,
@@ -808,6 +813,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     persistState(convsWithEdit, settingsRef.current);
     setIsLoading(true);
     setErrorMessage(null);
+    window.dispatchEvent(
+      new CustomEvent('quite:focus-message', { detail: newUser.id })
+    );
 
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
