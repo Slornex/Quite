@@ -23,6 +23,12 @@ Configured in **Settings → System Role**:
 - Store multiple reusable system prompts.
 - Mark any role as **Default** to automatically apply it to new conversations.
 
+## Personalization
+
+Configured in **Settings → Personalization**:
+
+- **Chat names** — when on, the model generates a short title for new chats from the first message; when off, chats keep the snippet/`New chat` fallback. Persisted as `personalizeChatTitles` in `settings.json`.
+
 ## Window & Navigation
 
 - **Resizable sidebar** — drag the edge handle to resize (200–480px, persisted); sliding it to the screen edge snap-closes the sidebar and restores the previous width on reopen.

@@ -203,7 +203,7 @@ This keeps the bundle small and guarantees output matches the theme system.
 
 ## Settings, roles & shortcuts
 
-- **Settings** — `src/components/settings/SettingsModal.tsx` + `tabs/*`: endpoints/providers, compression, appearance, system roles, shortcuts, about/updates. Every change flows through `saveSettings()` → `settings-save` IPC.
+- **Settings** — `src/components/settings/SettingsModal.tsx` + `tabs/*`: endpoints/providers, compression, appearance, personalization (chat names), system roles, shortcuts, about/updates. Every change flows through `saveSettings()` → `settings-save` IPC.
 - **System roles** — built-in read-only presets plus user clones (`src/types` + settings tabs); `App.tsx` injects the active role's prompt as the system message.
 - **Shortcuts** — `src/services/shortcuts.ts` defines 14 rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
 - **Caret** — `src/components/common/TextCaret.tsx` is a Neovide-style animated caret that mirrors the real caret position via a hidden mirror div; gated by `settings.smoothCursor` (`html[data-smooth-caret]` in `index.css`).

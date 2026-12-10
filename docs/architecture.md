@@ -27,7 +27,8 @@ Quite/
 │   │   ├── ChatArea.tsx        # Message stream, input, and branch controls
 │   │   ├── MarkdownContent.tsx # Markdown & code block rendering
 │   │   ├── ModelSelector.tsx   # Quick model & provider switcher
-│   │   ├── SettingsModal.tsx   # Providers, System Roles, and Shortcuts settings
+│   │   ├── SettingsModal.tsx   # Settings tabs: providers, compression, appearance,
+│   │   │                        # personalization, roles, shortcuts, about/updates
 │   │   └── Sidebar.tsx         # Conversation list and navigation
 │   ├── services/
 │   │   ├── ai.ts               # Streaming OpenAI-compatible chat completions client
