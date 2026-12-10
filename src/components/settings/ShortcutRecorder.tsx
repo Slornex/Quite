@@ -56,7 +56,7 @@ export const ShortcutRecorder: React.FC<ShortcutRecorderProps> = ({
         <div className="flex justify-end gap-2">
           <button
             onClick={onCancel}
-            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors"
+            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-hover transition-colors"
           >
             Cancel
           </button>

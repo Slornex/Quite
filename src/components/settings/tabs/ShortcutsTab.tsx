@@ -100,7 +100,7 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
           </div>
           <button
             onClick={() => onRecord(field.key)}
-            className="px-3 py-2 rounded-lg text-xs font-mono border border-th-border text-th-text bg-th-surface hover:border-th-border-strong transition-colors min-w-[7rem] text-center"
+            className="px-3 py-2 rounded-lg text-xs font-mono border border-th-border text-th-text bg-th-surface hover:bg-th-hover hover:border-th-border-strong transition-colors min-w-[7rem] text-center"
           >
             {displayCombo(
               shortcuts?.[field.key] ?? defaultShortcuts[field.key]

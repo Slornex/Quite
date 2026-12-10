@@ -84,7 +84,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                 className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                   active
                     ? 'bg-th-surface text-th-text shadow-sm border border-th-border-strong'
-                    : 'text-th-muted hover:text-th-text border border-transparent'
+                    : 'text-th-muted hover:text-th-text hover:bg-th-hover hover:border-th-border border border-transparent'
                 }`}
               >
                 {m.icon}
@@ -115,7 +115,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
               setFontOpen((v) => !v);
               setFontQuery('');
             }}
-            className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-th-border bg-th-panel hover:border-th-border-strong transition-colors cursor-pointer"
+            className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-th-border bg-th-panel hover:bg-th-hover hover:border-th-border-strong transition-colors cursor-pointer"
           >
             <span className="text-sm text-th-text" style={{ fontFamily: activeFont.stack }}>
               {activeFont.name}
@@ -140,7 +140,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                       }
                     }}
                     placeholder="Search fonts..."
-                    className="w-full bg-th-input text-th-text placeholder:text-th-faint text-xs rounded-lg pl-8 pr-2.5 py-1.5 focus:outline-none border border-th-border focus:border-th-border-strong"
+                    className="w-full bg-th-input text-th-text placeholder:text-th-faint text-xs rounded-lg pl-8 pr-2.5 py-1.5 hover:border-th-border-strong focus:outline-none border border-th-border focus:border-th-border-strong"
                   />
                 </div>
               </div>
@@ -161,7 +161,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                         className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
                           active
                             ? 'text-th-text bg-th-surface font-medium'
-                            : 'text-th-muted hover:text-th-text hover:bg-th-surface/60'
+                            : 'text-th-muted hover:text-th-text hover:bg-th-hover'
                         }`}
                         style={{ fontFamily: f.stack }}
                       >
@@ -252,7 +252,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                 type="button"
                 onClick={() => onTextSizeScaleChange(1.1)}
                 title="Reset to default (110%)"
-                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -289,7 +289,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                 type="button"
                 onClick={() => onMessageWidthScaleChange(1.0)}
                 title="Reset to default (100%)"
-                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+                className="p-1 rounded-md text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -329,7 +329,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
                   className={`group relative flex flex-col rounded-xl border text-left transition-all duration-200 cursor-pointer ${
                     active
                       ? 'border-emerald-500/70 bg-th-surface ring-1 ring-emerald-500/30 shadow-lg shadow-emerald-500/5'
-                      : 'border-th-border bg-th-panel hover:border-th-border-strong hover:-translate-y-0.5 hover:shadow-md'
+                      : 'border-th-border bg-th-panel hover:bg-th-hover hover:border-th-border-strong hover:-translate-y-0.5 hover:shadow-md'
                   }`}
                 >
                   {/* Mini chat UI preview */}

@@ -32,7 +32,7 @@ const FieldLabel: React.FC<{ title: string; hint?: string }> = ({ title, hint })
 );
 
 const numberInputClass =
-  'bg-th-surface border border-th-border rounded-lg px-3 py-1.5 text-sm text-th-text text-center font-mono focus:outline-none focus:border-emerald-500/60 transition-colors';
+  'bg-th-surface border border-th-border rounded-lg px-3 py-1.5 text-sm text-th-text text-center font-mono hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors';
 
 export const CompressionTab: React.FC<CompressionTabProps> = ({
   compression,
@@ -85,7 +85,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                   className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     active
                       ? 'border-emerald-500/60 bg-emerald-500/10'
-                      : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-surface'
+                      : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-hover'
                   }`}
                 >
                   <span
@@ -221,7 +221,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                     className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                       active
                         ? 'border-emerald-500/60 bg-emerald-500/10'
-                        : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-surface'
+                        : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-hover'
                     }`}
                   >
                     <p className="text-xs font-medium text-th-text">{preset.label}</p>
@@ -238,7 +238,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 style === 'custom'
                   ? 'border-emerald-500/60 bg-emerald-500/10'
-                  : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-surface'
+                  : 'border-th-border bg-th-surface/50 hover:border-th-border-strong hover:bg-th-hover'
               }`}
             >
               <p className="text-xs font-medium text-th-text">Custom</p>
@@ -263,7 +263,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                   prompt: defaultCompressionSettings.prompt,
                 })
               }
-              className="px-2.5 py-1 text-[11px] rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer shrink-0"
+              className="px-2.5 py-1 text-[11px] rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer shrink-0"
             >
               Reset default
             </button>
@@ -272,7 +272,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
             rows={5}
             value={compression?.prompt ?? defaultCompressionSettings.prompt}
             onChange={(e) => onUpdate({ style: 'custom', prompt: e.target.value })}
-            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2.5 text-xs text-th-text leading-relaxed resize-y focus:outline-none focus:border-emerald-500/60 transition-colors font-mono"
+            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2.5 text-xs text-th-text leading-relaxed resize-y hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors font-mono"
           />
         </Card>
       </div>
@@ -303,7 +303,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                 });
               }
             }}
-            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text focus:outline-none focus:border-emerald-500/60 transition-colors cursor-pointer"
+            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors cursor-pointer"
           >
             <option value="">Use active chat model (default)</option>
             {endpoints

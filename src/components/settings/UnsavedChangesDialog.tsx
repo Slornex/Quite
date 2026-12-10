@@ -39,7 +39,7 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
           >
             Back
           </button>

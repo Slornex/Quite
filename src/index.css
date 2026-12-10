@@ -20,6 +20,7 @@
   --color-th-panel: var(--th-panel);
   --color-th-surface: var(--th-surface);
   --color-th-elevated: var(--th-elevated);
+  --color-th-hover: var(--th-hover);
   --color-th-input: var(--th-input);
   --color-th-user: var(--th-user);
   --color-th-user-hover: var(--th-user-hover);
@@ -55,6 +56,7 @@
   --th-panel: #18181b;
   --th-surface: #262629;
   --th-elevated: #323236;
+  --th-hover: color-mix(in srgb, var(--th-text-primary) 10%, transparent);
   --th-input: #232326;
   --th-user: #2b3648;
   --th-user-hover: #344257;
@@ -92,6 +94,12 @@
   --syn-prop: #7dd3fc;
   --syn-punct: #a1a1aa;
   --syn-plain: #e4e4e7;
+}
+
+/* Light themes need a stronger hover tint than the raw surface/elevated
+   steps, which sit very close to the panel/sidebar backgrounds. */
+:root[data-mode='light'] {
+  --th-hover: color-mix(in srgb, var(--th-text-primary) 18%, transparent);
 }
 
 /* ========================================================================== */

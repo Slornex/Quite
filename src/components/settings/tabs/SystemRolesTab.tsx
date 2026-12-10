@@ -26,7 +26,7 @@ const RoleRow: React.FC<{
     className={`group flex items-center justify-between px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer ${
       isSelected
         ? 'bg-th-surface/80 border-th-border-strong text-th-text shadow-sm'
-        : 'bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text'
+        : 'bg-th-panel border-th-border text-th-text-2 hover:bg-th-hover hover:border-th-border-strong hover:text-th-text'
     }`}
   >
     <div className="flex items-center gap-3 min-w-0">
@@ -111,7 +111,7 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
         </div>
         <button
           onClick={onAddRole}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-th-elevated hover:bg-th-surface text-th-text rounded-lg transition-colors border border-th-border"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-th-elevated hover:bg-th-hover text-th-text rounded-lg transition-colors border border-th-border"
         >
           <Plus className="w-3.5 h-3.5" />
           Add role
@@ -123,7 +123,7 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
           <p className="text-xs text-th-faint mb-2">No roles yet.</p>
           <button
             onClick={onAddRole}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-surface text-th-text rounded-lg transition-colors border border-th-border"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-hover text-th-text rounded-lg transition-colors border border-th-border"
           >
             <Plus className="w-3.5 h-3.5" />
             Add role

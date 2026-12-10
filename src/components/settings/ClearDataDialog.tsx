@@ -51,7 +51,7 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+            className="px-3 py-1.5 text-xs rounded-lg text-th-text-2 hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
           >
             Cancel
           </button>

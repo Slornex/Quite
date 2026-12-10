@@ -193,7 +193,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
   };
 
   const inputClass =
-    'w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none focus:border-th-border-strong transition-colors';
+    'w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text hover:border-th-border-strong focus:outline-none focus:border-th-border-strong transition-colors';
 
   return (
     <div className="flex flex-col h-full min-h-0 animate-in fade-in duration-200">
@@ -203,7 +203,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
           <button
             onClick={onBack}
             title="Back to providers"
-            className="p-1.5 -ml-1.5 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer shrink-0"
+            className="p-1.5 -ml-1.5 rounded-lg text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -249,7 +249,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                       className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${
                         active
                           ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/40'
-                          : 'bg-th-panel text-th-muted border-th-border hover:text-th-text hover:border-th-border-strong'
+                          : 'bg-th-panel text-th-muted border-th-border hover:text-th-text hover:bg-th-hover hover:border-th-border-strong'
                       }`}
                     >
                       {t.name}
@@ -374,7 +374,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                     title={
                       newModelDuplicate ? 'This model ID is already added' : undefined
                     }
-                    className="px-4 py-2 bg-th-elevated hover:bg-th-surface disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-th-text rounded-lg transition-colors cursor-pointer shrink-0"
+                    className="px-4 py-2 bg-th-elevated hover:bg-th-hover disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-th-text rounded-lg transition-colors cursor-pointer shrink-0"
                   >
                     Add Model
                   </button>
@@ -392,7 +392,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                   return (
                     <div
                       key={`${m.id}:${index}`}
-                      className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-th-surface/70 border border-th-border hover:border-th-border-strong transition-colors"
+                      className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-th-surface/70 border border-th-border hover:bg-th-hover hover:border-th-border-strong transition-colors"
                     >
                       {isEditing ? (
                         <div className="flex items-center gap-1.5 w-full">
@@ -444,7 +444,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                           <button
                             onClick={() => setEditingIndex(null)}
                             title="Cancel"
-                            className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-elevated transition-colors cursor-pointer"
+                            className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -470,7 +470,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               onClick={() => startEditModel(index)}
-                              className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-elevated/60 transition-colors cursor-pointer"
+                              className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
                               title="Edit model"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -508,7 +508,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
-            className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
+            className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text hover:bg-th-hover rounded-lg transition-colors cursor-pointer"
           >
             Cancel
           </button>

@@ -78,7 +78,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors cursor-pointer"
+            className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -98,7 +98,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
                 }}
                 readOnly={readOnly}
                 placeholder="e.g. Coding Assistant"
-                className={`w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text focus:outline-none transition-colors ${
+                className={`w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text hover:border-th-border-strong focus:outline-none transition-colors ${
                   readOnly
                     ? 'opacity-75 cursor-default'
                     : 'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20'
@@ -113,7 +113,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
                 className={`flex items-center gap-2.5 w-full px-3.5 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                   isDefault
                     ? 'border-amber-500/40 bg-amber-500/10'
-                    : 'border-th-border bg-th-panel hover:border-th-border-strong'
+                    : 'border-th-border bg-th-panel hover:bg-th-hover hover:border-th-border-strong'
                 }`}
               >
                 <span
@@ -165,7 +165,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
                 readOnly={readOnly}
                 placeholder="You are a helpful assistant..."
                 spellCheck={false}
-                className={`w-full bg-th-code border border-th-border rounded-xl p-3.5 text-sm text-th-text focus:outline-none resize-y leading-relaxed font-mono transition-colors ${
+                className={`w-full bg-th-code border border-th-border rounded-xl p-3.5 text-sm text-th-text hover:border-th-border-strong focus:outline-none resize-y leading-relaxed font-mono transition-colors ${
                   readOnly
                     ? 'opacity-85 cursor-default'
                     : 'focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20'
@@ -186,7 +186,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
               <button
                 onClick={onClone}
                 title="Create an editable copy of this role"
-                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-th-text-2 hover:text-th-text bg-th-surface hover:bg-th-elevated rounded-lg transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-th-text-2 hover:text-th-text bg-th-surface hover:bg-th-hover rounded-lg transition-colors cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 Duplicate
@@ -211,7 +211,7 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
           <div className="flex items-center gap-3">
             <button
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text rounded-lg transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-th-muted hover:text-th-text hover:bg-th-hover rounded-lg transition-colors cursor-pointer"
             >
               {readOnly ? 'Close' : 'Cancel'}
             </button>

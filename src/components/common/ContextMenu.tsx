@@ -66,7 +66,7 @@ export const ContextMenuItem: React.FC<{
     className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
       danger
         ? 'text-red-400 hover:bg-red-500/10'
-        : 'text-th-text-2 hover:bg-th-surface hover:text-th-text'
+        : 'text-th-text-2 hover:bg-th-hover hover:text-th-text'
     }`}
   >
     {icon && <span className="w-3.5 h-3.5 shrink-0 [&>svg]:w-full [&>svg]:h-full">{icon}</span>}

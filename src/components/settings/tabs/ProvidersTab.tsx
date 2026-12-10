@@ -27,7 +27,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
         </label>
         <button
           onClick={onAddEndpoint}
-          className="flex items-center gap-1 text-xs text-th-muted hover:text-th-text transition-colors cursor-pointer"
+          className="flex items-center gap-1 px-2 py-1 -mx-2 -my-1 rounded-lg text-xs text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Add provider
@@ -47,7 +47,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
             </p>
             <button
               onClick={onAddEndpoint}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-surface text-th-text rounded-lg transition-colors border border-th-border cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-th-elevated hover:bg-th-hover text-th-text rounded-lg transition-colors border border-th-border cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Add provider
@@ -64,7 +64,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
                   e.preventDefault();
                   setMenu({ ep, x: e.clientX, y: e.clientY });
                 }}
-                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer bg-th-panel border-th-border text-th-text-2 hover:bg-th-surface hover:border-th-border hover:text-th-text"
+                className="group flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-medium transition-all border cursor-pointer bg-th-panel border-th-border text-th-text-2 hover:bg-th-hover hover:border-th-border-strong hover:text-th-text"
               >
                 <span className="w-2.5 h-2.5 rounded-full shrink-0 transition-colors bg-th-elevated group-hover:bg-th-muted" />
                 <span className="truncate flex-1">{ep.name || 'Untitled'}</span>

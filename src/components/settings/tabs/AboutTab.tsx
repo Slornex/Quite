@@ -98,7 +98,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
                 href="https://github.com/slornex/Quite"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+                className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-hover border border-th-border text-xs text-th-text transition-colors"
               >
                 <GithubIcon className="w-3.5 h-3.5" />
                 GitHub Repository
@@ -136,7 +136,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
               type="button"
               onClick={updateAction.run}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-th-surface hover:bg-th-elevated disabled:opacity-70 border border-th-border text-xs font-medium text-th-text transition-colors shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-th-surface hover:bg-th-hover disabled:opacity-70 border border-th-border text-xs font-medium text-th-text transition-colors shrink-0 cursor-pointer"
             >
               {updateAction.icon}
               {updateAction.label}
@@ -213,7 +213,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
                   href="https://github.com/slornex"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-hover border border-th-border text-xs text-th-text transition-colors"
                 >
                   <GithubIcon className="w-3.5 h-3.5" />
                   GitHub Profile
@@ -223,7 +223,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
                   href="https://github.com/slornex/Quite"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-hover border border-th-border text-xs text-th-text transition-colors"
                 >
                   <GithubIcon className="w-3.5 h-3.5" />
                   Repository
@@ -256,7 +256,7 @@ export const AboutTab: React.FC<AboutTabProps> = ({
               href="https://github.com/slornex/Quite/blob/main/LICENSE"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-elevated border border-th-border text-xs text-th-text transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-th-surface hover:bg-th-hover border border-th-border text-xs text-th-text transition-colors shrink-0"
             >
               Full text
               <ExternalLink className="w-3 h-3 text-th-faint" />

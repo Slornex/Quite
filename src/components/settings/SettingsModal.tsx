@@ -562,14 +562,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     `flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-all duration-200 ease-out text-left ${
       currentTab === tab
         ? 'bg-th-surface text-th-text shadow-sm'
-        : 'text-th-muted hover:text-th-text hover:bg-th-surface'
+        : 'text-th-muted hover:text-th-text hover:bg-th-hover'
     }`;
 
   const compactTabClass = (tab: SettingsTab) =>
     `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer ${
       currentTab === tab
         ? 'bg-th-surface text-th-text shadow-sm'
-        : 'text-th-muted hover:text-th-text hover:bg-th-surface'
+        : 'text-th-muted hover:text-th-text hover:bg-th-hover'
     }`;
 
   return (
@@ -594,7 +594,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             onClick={requestClose}
             title="Close settings"
-            className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-elevated transition-colors"
+            className="p-1 rounded-lg text-th-muted hover:text-th-text hover:bg-th-hover transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
