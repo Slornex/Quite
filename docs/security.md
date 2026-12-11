@@ -17,4 +17,3 @@ Quite stores conversation history, settings, and provider configurations locally
 
 - Provider API keys configured in **Settings → Providers** are cached in memory for the active session (`src/services/keyStore.ts`) and persisted with `safeStorage` encryption in `quite_db.json`.
 - Keys are never transmitted anywhere except directly to the configured provider endpoint.
-- `src/services/crypto.ts` provides SHA-256 hashing helpers (`hashApiKey`, `verifyApiKeyHash`) for key verification without comparing plaintext.

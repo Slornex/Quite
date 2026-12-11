@@ -65,14 +65,30 @@ function loadWindowState(): WindowState | null {
   }
 }
 
+// True when at least part of the rect is inside some display's work area.
+// Saved coordinates can point at a monitor that was since disconnected.
+function isRectOnScreen(x: number, y: number, width: number, height: number): boolean {
+  return screen.getAllDisplays().some((d) => {
+    const wa = d.workArea;
+    return (
+      x < wa.x + wa.width &&
+      x + width > wa.x &&
+      y < wa.y + wa.height &&
+      y + height > wa.y
+    );
+  });
+}
+
 function createWindow() {
   const saved = loadWindowState();
+  const hasVisiblePosition =
+    saved?.x !== undefined &&
+    saved?.y !== undefined &&
+    isRectOnScreen(saved.x, saved.y, saved.width, saved.height);
   mainWindow = new BrowserWindow({
     width: saved?.width ?? DEFAULT_W,
     height: saved?.height ?? DEFAULT_H,
-    ...(saved?.x !== undefined && saved?.y !== undefined
-      ? { x: saved.x, y: saved.y }
-      : {}),
+    ...(hasVisiblePosition ? { x: saved!.x, y: saved!.y } : {}),
     minWidth: MIN_W,
     minHeight: MIN_H,
     icon: getWindowIcon(),

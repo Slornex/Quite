@@ -168,6 +168,30 @@ describe('migrateConversation', () => {
     expect(out.activeLeafId).toBe(messages[messages.length - 1].id);
   });
 
+  it('repairs a dangling activeLeafId to a leaf, not an internal node', () => {
+    // Array order puts internal node x last; naive "last message" fallback
+    // would hide y (x's child) and z from the active path.
+    const r = msg('user', 'root');
+    const x = msg('assistant', 'x', r.id);
+    const y = msg('assistant', 'y', x.id);
+    const z = msg('assistant', 'z', r.id);
+    const conv: Conversation = {
+      id: 'c1',
+      title: 't',
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [r, z, y, x],
+      activeLeafId: 'missing',
+    };
+    const out = migrateConversation(conv);
+    expect(out.activeLeafId).not.toBe(x.id);
+    expect(getActivePath(out.messages, out.activeLeafId).map((m) => m.id)).toEqual([
+      r.id,
+      x.id,
+      y.id,
+    ]);
+  });
+
   it('expands legacy variants into sibling nodes', () => {
     const legacy: ChatMessage = {
       id: 'v0',

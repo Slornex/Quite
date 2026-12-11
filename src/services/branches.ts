@@ -164,10 +164,20 @@ export function migrateConversation(conv: Conversation): Conversation {
 
   const alreadyTree = msgs.some((m) => m.parentId !== undefined);
   if (alreadyTree) {
-    const leaf =
+    let leaf =
       conv.activeLeafId && msgs.some((m) => m.id === conv.activeLeafId)
         ? conv.activeLeafId
-        : msgs[msgs.length - 1].id;
+        : undefined;
+    if (!leaf) {
+      // Repair a missing/dangling activeLeafId by picking the newest node
+      // that has no children — the same fallback getActivePath uses — so we
+      // never land on an internal node and hide part of the conversation.
+      const usedAsParent = new Set(
+        msgs.map((m) => m.parentId).filter((id): id is string => !!id)
+      );
+      const candidates = msgs.filter((m) => !usedAsParent.has(m.id));
+      leaf = (candidates.length ? candidates : msgs).at(-1)?.id;
+    }
     return { ...conv, activeLeafId: leaf };
   }
 
