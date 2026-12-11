@@ -19,21 +19,30 @@ export interface AiProxyPayload {
 /* arbitrary hosts (localhost services, metadata endpoints, etc.).          */
 /* ------------------------------------------------------------------------ */
 
-function normalizeOrigin(raw: string): string | null {
+interface AllowedTarget {
+  origin: string;
+  /** Path prefix of the configured baseUrl; '' means any path on the origin. */
+  basePath: string;
+}
+
+function normalizeTarget(raw: string): AllowedTarget | null {
   let url = raw.trim();
   if (!url) return null;
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = `http://${url}`;
   try {
     const parsed = new URL(url.replace(/\/+$/, ''));
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
-    return parsed.origin;
+    return {
+      origin: parsed.origin,
+      basePath: parsed.pathname.replace(/\/+$/, ''),
+    };
   } catch {
     return null;
   }
 }
 
-function allowedAiOrigins(): Set<string> {
-  const origins = new Set<string>();
+function allowedAiTargets(): AllowedTarget[] {
+  const targets: AllowedTarget[] = [];
   const dir = app.getPath('userData');
   // settings.json holds endpoints directly; quite_db.json nests them under
   // settings (legacy/backup location).
@@ -45,14 +54,14 @@ function allowedAiOrigins(): Set<string> {
       const endpoints = data?.endpoints ?? data?.settings?.endpoints;
       if (!Array.isArray(endpoints)) continue;
       for (const ep of endpoints) {
-        const origin = normalizeOrigin(String(ep?.baseUrl ?? ''));
-        if (origin) origins.add(origin);
+        const target = normalizeTarget(String(ep?.baseUrl ?? ''));
+        if (target) targets.push(target);
       }
     } catch {
       // Unreadable/corrupt file — skip it.
     }
   }
-  return origins;
+  return targets;
 }
 
 function isAllowedAiUrl(raw: string): boolean {
@@ -63,26 +72,96 @@ function isAllowedAiUrl(raw: string): boolean {
     return false;
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-  return allowedAiOrigins().has(parsed.origin);
+  const path = parsed.pathname;
+  return allowedAiTargets().some(
+    (t) =>
+      t.origin === parsed.origin &&
+      (t.basePath === '' ||
+        path === t.basePath ||
+        path.startsWith(t.basePath + '/'))
+  );
 }
 
-const BLOCKED_PAYLOAD = {
-  ok: false,
-  status: 0,
-  text: '',
-  error: 'Request blocked: URL does not match a configured provider endpoint.',
-};
+const BLOCKED_MESSAGE =
+  'Request blocked: URL does not match a configured provider endpoint.';
+
+const MAX_REDIRECTS = 5;
+
+type ProxyFetchResult = { response: Response } | { error: string };
+
+/**
+ * fetch() that never leaves the allowlist: redirects are followed manually
+ * (up to MAX_REDIRECTS) and every hop — including each Location target — must
+ * pass isAllowedAiUrl. The Authorization header is dropped when a redirect
+ * crosses to a different origin.
+ */
+async function fetchAllowedAiUrl(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  signal?: AbortSignal
+): Promise<ProxyFetchResult> {
+  let current = url;
+  let currentHeaders = { ...headers };
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!isAllowedAiUrl(current)) {
+      return {
+        error:
+          hop === 0
+            ? BLOCKED_MESSAGE
+            : 'Request blocked: redirect target is not a configured provider endpoint.',
+      };
+    }
+
+    const response = await fetch(current, {
+      method: 'POST',
+      headers: currentHeaders,
+      body,
+      signal,
+      redirect: 'manual',
+    });
+
+    if (response.status < 300 || response.status >= 400) {
+      return { response };
+    }
+
+    const location = response.headers.get('location');
+    response.body?.cancel().catch(() => {});
+    if (!location) return { response };
+
+    let next: URL;
+    try {
+      next = new URL(location, current);
+    } catch {
+      return { error: 'Request blocked: redirect has an invalid Location.' };
+    }
+    if (next.origin !== new URL(current).origin) {
+      currentHeaders = Object.fromEntries(
+        Object.entries(currentHeaders).filter(
+          ([k]) => k.toLowerCase() !== 'authorization'
+        )
+      );
+    }
+    current = next.toString();
+  }
+
+  return { error: 'Request failed: too many redirects.' };
+}
 
 const activeAiRequests = new Map<string, AbortController>();
 
 ipcMain.handle('ai:request', async (_event, payload: AiProxyPayload) => {
   try {
-    if (!isAllowedAiUrl(payload.url)) return BLOCKED_PAYLOAD;
-    const response = await fetch(payload.url, {
-      method: 'POST',
-      headers: payload.headers,
-      body: payload.body,
-    });
+    const result = await fetchAllowedAiUrl(
+      payload.url,
+      payload.headers,
+      payload.body
+    );
+    if ('error' in result) {
+      return { ok: false, status: 0, text: '', error: result.error };
+    }
+    const response = result.response;
     const text = await response.text();
     return { ok: response.ok, status: response.status, text };
   } catch (err: any) {
@@ -107,16 +186,17 @@ ipcMain.on('ai:start', async (event, payload: AiProxyPayload) => {
   };
 
   try {
-    if (!isAllowedAiUrl(payload.url)) {
-      send('ai:error', { message: BLOCKED_PAYLOAD.error });
+    const result = await fetchAllowedAiUrl(
+      payload.url,
+      payload.headers,
+      payload.body,
+      controller.signal
+    );
+    if ('error' in result) {
+      send('ai:error', { message: result.error });
       return;
     }
-    const response = await fetch(payload.url, {
-      method: 'POST',
-      headers: payload.headers,
-      body: payload.body,
-      signal: controller.signal,
-    });
+    const response = result.response;
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');

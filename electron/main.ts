@@ -65,17 +65,15 @@ function loadWindowState(): WindowState | null {
   }
 }
 
-// True when at least part of the rect is inside some display's work area.
-// Saved coordinates can point at a monitor that was since disconnected.
+// True when the center of the rect is inside some display's work area.
+// Saved coordinates can point at a monitor that was since disconnected;
+// requiring the center keeps at least half the window reachable.
 function isRectOnScreen(x: number, y: number, width: number, height: number): boolean {
+  const cx = x + width / 2;
+  const cy = y + height / 2;
   return screen.getAllDisplays().some((d) => {
     const wa = d.workArea;
-    return (
-      x < wa.x + wa.width &&
-      x + width > wa.x &&
-      y < wa.y + wa.height &&
-      y + height > wa.y
-    );
+    return cx >= wa.x && cx < wa.x + wa.width && cy >= wa.y && cy < wa.y + wa.height;
   });
 }
 

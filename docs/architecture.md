@@ -33,7 +33,6 @@ Quite/
 │   ├── services/
 │   │   ├── ai.ts               # Streaming OpenAI-compatible chat completions client
 │   │   ├── branches.ts         # Branch tree creation, navigation, and migration
-│   │   ├── crypto.ts           # SHA-256 hashing helpers for API key verification
 │   │   ├── keyStore.ts         # In-memory session cache for provider API keys
 │   │   ├── shortcuts.ts        # Default keyboard shortcuts and matching helpers
 │   │   └── storage.ts          # Database load/save via Electron IPC or localStorage

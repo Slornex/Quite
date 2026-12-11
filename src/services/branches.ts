@@ -152,6 +152,49 @@ export function deepestLeaf(
 }
 
 /**
+ * Normalizes parent pointers in an already-tree conversation:
+ * - self-parents and parentIds pointing at missing messages become roots;
+ * - parent-chain cycles are broken by nulling the edge that closes the loop.
+ * Messages are only cloned when their parentId actually changes.
+ */
+function repairMessageTree(messages: ChatMessage[]): ChatMessage[] {
+  const byId = new Set(messages.map((m) => m.id));
+
+  // Effective parent after dropping self/dangling references.
+  const parentOf = new Map<string, string | null>();
+  for (const m of messages) {
+    const p = m.parentId ?? null;
+    parentOf.set(m.id, p === m.id || (p !== null && !byId.has(p)) ? null : p);
+  }
+
+  // Break cycles: walking ancestors from any node that revisits a node in its
+  // own path means the edge into that node closes a loop — cut it.
+  for (const m of messages) {
+    const seen = new Set<string>();
+    let cur: string | null = m.id;
+    let prev: string | null = null;
+    while (cur !== null) {
+      if (seen.has(cur)) {
+        if (prev !== null) parentOf.set(prev, null);
+        break;
+      }
+      seen.add(cur);
+      prev = cur;
+      cur = parentOf.get(cur) ?? null;
+    }
+  }
+
+  let changed = false;
+  const repaired = messages.map((m) => {
+    const effective = parentOf.get(m.id) ?? null;
+    if ((m.parentId ?? null) === effective) return m;
+    changed = true;
+    return { ...m, parentId: effective };
+  });
+  return changed ? repaired : messages;
+}
+
+/**
  * Converts pre-tree conversations (a linear list, optionally with `variants`)
  * into branchable nodes. Old variants become sibling nodes so they survive as
  * real branches instead of disappearing.
@@ -164,8 +207,9 @@ export function migrateConversation(conv: Conversation): Conversation {
 
   const alreadyTree = msgs.some((m) => m.parentId !== undefined);
   if (alreadyTree) {
+    const repaired = repairMessageTree(msgs);
     let leaf =
-      conv.activeLeafId && msgs.some((m) => m.id === conv.activeLeafId)
+      conv.activeLeafId && repaired.some((m) => m.id === conv.activeLeafId)
         ? conv.activeLeafId
         : undefined;
     if (!leaf) {
@@ -173,12 +217,12 @@ export function migrateConversation(conv: Conversation): Conversation {
       // that has no children — the same fallback getActivePath uses — so we
       // never land on an internal node and hide part of the conversation.
       const usedAsParent = new Set(
-        msgs.map((m) => m.parentId).filter((id): id is string => !!id)
+        repaired.map((m) => m.parentId).filter((id): id is string => !!id)
       );
-      const candidates = msgs.filter((m) => !usedAsParent.has(m.id));
-      leaf = (candidates.length ? candidates : msgs).at(-1)?.id;
+      const candidates = repaired.filter((m) => !usedAsParent.has(m.id));
+      leaf = (candidates.length ? candidates : repaired).at(-1)?.id;
     }
-    return { ...conv, activeLeafId: leaf };
+    return { ...conv, messages: repaired, activeLeafId: leaf };
   }
 
   const out: ChatMessage[] = [];

@@ -192,6 +192,54 @@ describe('migrateConversation', () => {
     ]);
   });
 
+  it('nulls parentIds that reference missing messages', () => {
+    const root = msg('user', 'root');
+    const orphan = msg('assistant', 'orphan', 'does-not-exist');
+    const conv: Conversation = {
+      id: 'c1',
+      title: 't',
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [root, orphan],
+    };
+    const out = migrateConversation(conv);
+    expect(out.messages.find((m) => m.id === orphan.id)?.parentId).toBeNull();
+  });
+
+  it('breaks parentId cycles', () => {
+    const a = msg('user', 'a');
+    const b = msg('assistant', 'b');
+    a.parentId = b.id;
+    b.parentId = a.id;
+    const conv: Conversation = {
+      id: 'c1',
+      title: 't',
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [a, b],
+      activeLeafId: b.id,
+    };
+    const out = migrateConversation(conv);
+    // Exactly one edge of the cycle is cut; both messages survive.
+    const parents = out.messages.map((m) => m.parentId ?? null);
+    expect(parents.filter((p) => p !== null)).toHaveLength(1);
+    expect(getActivePath(out.messages, out.activeLeafId).length).toBeGreaterThan(0);
+  });
+
+  it('nulls self-referencing parentIds', () => {
+    const a = msg('user', 'a');
+    a.parentId = a.id;
+    const conv: Conversation = {
+      id: 'c1',
+      title: 't',
+      createdAt: 1,
+      updatedAt: 1,
+      messages: [a],
+    };
+    const out = migrateConversation(conv);
+    expect(out.messages[0].parentId).toBeNull();
+  });
+
   it('expands legacy variants into sibling nodes', () => {
     const legacy: ChatMessage = {
       id: 'v0',
