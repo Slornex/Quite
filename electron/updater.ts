@@ -22,6 +22,7 @@ type UpdaterEventPayload =
       notes: string;
       releaseUrl?: string;
       downloadUrl?: string;
+      installerAvailable?: boolean;
       mode: 'auto' | 'fallback';
     }
   | { type: 'not-available'; version: string }
@@ -41,6 +42,7 @@ interface UpdaterSessionState {
   notes: string;
   downloadUrl?: string;
   releaseUrl?: string;
+  installerAvailable?: boolean;
   downloadedFilePath?: string;
 }
 
@@ -89,12 +91,14 @@ autoUpdater.on('update-available', (info) => {
     mode: 'auto',
     version: info.version,
     notes,
+    installerAvailable: true,
   };
   sendUpdaterEvent({
     type: 'available',
     version: info.version,
     notes,
     mode: 'auto',
+    installerAvailable: true,
   });
 });
 
@@ -162,7 +166,10 @@ async function checkGithubFallback(silent: boolean) {
   const exeAsset = findWindowsAsset(release);
   const notes = String(release?.body || 'No release notes provided.');
   const releaseUrl = release?.html_url || GITHUB_RELEASES_PAGE;
-  const downloadUrl = exeAsset?.browser_download_url || releaseUrl;
+  const installerAvailable = Boolean(exeAsset?.browser_download_url);
+  // Only expose a direct download URL when an installer asset exists; without
+  // one the UI routes the user to the release page instead.
+  const downloadUrl = exeAsset?.browser_download_url;
 
   updaterState = {
     mode: 'fallback',
@@ -170,6 +177,7 @@ async function checkGithubFallback(silent: boolean) {
     notes,
     downloadUrl,
     releaseUrl,
+    installerAvailable,
   };
 
   sendUpdaterEvent({
@@ -178,6 +186,7 @@ async function checkGithubFallback(silent: boolean) {
     notes,
     releaseUrl,
     downloadUrl,
+    installerAvailable,
     mode: 'fallback',
   });
   return { available: true, version: cleanLatest };
@@ -238,9 +247,18 @@ ipcMain.handle('updater:download', async () => {
       return { ok: true };
     }
 
-    if (updaterState.mode === 'fallback' && updaterState.downloadUrl) {
+    if (updaterState.mode === 'fallback') {
+      // No installer asset on the release: send the user to the release page.
+      const manualUrl = updaterState.releaseUrl || updaterState.downloadUrl;
+      if (!updaterState.installerAvailable || !updaterState.downloadUrl) {
+        if (manualUrl) {
+          await shell.openExternal(manualUrl);
+          return { ok: true, openedExternal: true };
+        }
+        return { ok: false, error: 'No release page available for this update.' };
+      }
       if (!updaterState.downloadUrl.toLowerCase().endsWith('.exe')) {
-        await shell.openExternal(updaterState.downloadUrl);
+        await shell.openExternal(manualUrl || updaterState.downloadUrl);
         return { ok: true, openedExternal: true };
       }
 

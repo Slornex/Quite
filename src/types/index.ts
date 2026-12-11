@@ -174,6 +174,8 @@ export type UpdaterEvent =
       notes: string;
       releaseUrl?: string;
       downloadUrl?: string;
+      /** False when the release has no downloadable installer asset. */
+      installerAvailable?: boolean;
       mode: 'auto' | 'fallback';
     }
   | { type: 'not-available'; version: string }
@@ -243,6 +245,8 @@ export interface AppUpdateState {
   notes?: string;
   downloadUrl?: string;
   releaseUrl?: string;
+  /** False when the release has no downloadable installer asset. */
+  installerAvailable?: boolean;
   progress?: {
     percent: number;
     bytesPerSecond: number;

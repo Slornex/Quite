@@ -47,7 +47,14 @@ export const AboutTab: React.FC<AboutTabProps> = ({
     status === 'downloaded'
       ? { label: 'Restart & Install', icon: <RotateCcw className="w-3.5 h-3.5 text-emerald-500" />, run: onInstallUpdate }
       : status === 'available'
-        ? { label: `Download v${latestVersion}`, icon: <Download className="w-3.5 h-3.5 text-emerald-500" />, run: onDownloadUpdate }
+        ? {
+            label:
+              updateState.installerAvailable === false
+                ? 'View release'
+                : `Download v${latestVersion}`,
+            icon: <Download className="w-3.5 h-3.5 text-emerald-500" />,
+            run: onDownloadUpdate,
+          }
         : status === 'error'
           ? { label: 'Retry check', icon: <RefreshCw className="w-3.5 h-3.5" />, run: onCheckUpdates }
           : {

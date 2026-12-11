@@ -76,6 +76,7 @@ export function useUpdater() {
           notes: event.notes,
           downloadUrl: event.downloadUrl,
           releaseUrl: event.releaseUrl,
+          installerAvailable: event.installerAvailable,
         });
         setUpdateModalOpen(true);
       } else if (event.type === 'not-available') {
@@ -141,6 +142,7 @@ export function useUpdater() {
           exeAsset?.browser_download_url ||
           release?.html_url ||
           GITHUB_RELEASES_PAGE,
+        installerAvailable: Boolean(exeAsset?.browser_download_url),
       });
       setUpdateModalOpen(true);
     } catch (err: any) {

@@ -8,6 +8,7 @@ import {
   X,
   ArrowRight,
   RotateCcw,
+  ExternalLink,
 } from 'lucide-react';
 import { MarkdownContent } from '../markdown/MarkdownContent';
 import { AppUpdateState } from '../../types';
@@ -44,7 +45,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
-  const { status, version, notes, progress, error } = updateState;
+  const { status, version, notes, progress, error, installerAvailable } = updateState;
   if (
     status !== 'available' &&
     status !== 'downloading' &&
@@ -158,6 +159,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </div>
         )}
 
+        {status === 'available' && installerAvailable === false && (
+          <p className="text-xs text-th-muted leading-relaxed">
+            This release has no Windows installer attached — the download
+            button will open the GitHub release page in your browser.
+          </p>
+        )}
+
         {notes && status !== 'error' && (
           <div className="space-y-1.5">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-th-muted block">
@@ -186,8 +194,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               onClick={onDownload}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              Download Update
+              {installerAvailable === false ? (
+                <>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Get it on GitHub
+                </>
+              ) : (
+                <>
+                  <Download className="w-3.5 h-3.5" />
+                  Download Update
+                </>
+              )}
             </button>
           </>
         )}
