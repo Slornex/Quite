@@ -9,14 +9,23 @@ interface ClearDataDialogProps {
 /** Danger-zone confirmation: wipes all local app data, then reloads. */
 export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => {
   const [confirmText, setConfirmText] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const handleConfirm = async () => {
+    setError(null);
+    let wiped = false;
     try {
       localStorage.clear();
-      await saveConversations([]);
-      await saveSettings(defaultSettings);
+      const [convsOk, settingsOk] = await Promise.all([
+        saveConversations([]),
+        saveSettings(defaultSettings),
+      ]);
+      wiped = convsOk && settingsOk;
+      if (!wiped) {
+        setError('Failed to wipe stored data — nothing was reloaded. Check disk permissions and try again.');
+      }
     } finally {
-      window.location.reload();
+      if (wiped) window.location.reload();
     }
   };
 
@@ -36,6 +45,7 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
         <p className="text-xs text-th-muted leading-relaxed mb-4">
           This will permanently erase all your chats, providers, API keys, system roles, and custom shortcuts. This action cannot be undone.
         </p>
+        {error && <p className="text-[11px] text-red-400 mb-3">{error}</p>}
         <label className="block text-xs text-th-text-2 mb-1.5">
           Type <span className="font-mono font-semibold text-red-400">yes</span> to confirm:
         </label>

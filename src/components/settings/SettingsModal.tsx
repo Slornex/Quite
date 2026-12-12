@@ -809,6 +809,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             initialValue={
               formData.shortcuts?.[recording] ?? defaultShortcuts[recording]
             }
+            takenCombos={SHORTCUT_FIELDS.filter((f) => f.key !== recording)
+              .map((f) => ({
+                combo:
+                  {
+                    ...defaultShortcuts,
+                    ...(formData.shortcuts || {}),
+                  }[f.key] ?? '',
+                label: f.label,
+              }))
+              .filter((t) => t.combo)}
             onCancel={() => setRecording(null)}
             onConfirm={(combo) => {
               commitForm({

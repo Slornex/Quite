@@ -98,32 +98,59 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // False until the persisted db/settings finish loading — actions and
+  // persistence are gated on this so pre-load state can't clobber disk data.
+  const [isReady, setIsReady] = useState<boolean>(false);
+  const isReadyRef = useRef(false);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
   const [preferredSystemRoleId, setPreferredSystemRoleId] = useState<string | null | undefined>(undefined);
 
   // Initial database load
   useEffect(() => {
     async function init() {
-      const db = await loadDatabase();
-      setConversations(db.conversations || []);
-      // Settings live in settings.json; the db-embedded copy is only a
-      // migration fallback for installs upgrading from older versions.
-      const loadedSettings = await loadSettings(db.settings);
-      setSettings(loadedSettings);
-      if (db.conversations && db.conversations.length > 0) {
-        setActiveId(db.conversations[0].id);
+      try {
+        const db = await loadDatabase();
+        setConversations(db.conversations || []);
+        // Settings live in settings.json; the db-embedded copy is only a
+        // migration fallback for installs upgrading from older versions.
+        const loadedSettings = await loadSettings(db.settings);
+        setSettings(loadedSettings);
+        if (db.conversations && db.conversations.length > 0) {
+          setActiveId(db.conversations[0].id);
+        }
+      } finally {
+        // Even on load failure the defaults are the correct in-memory state;
+        // gating must lift or the app would be unusable.
+        isReadyRef.current = true;
+        setIsReady(true);
       }
     }
     init();
   }, []);
 
   // Save changes: conversations -> quite_db.json, settings -> settings.json.
+  const saveErrorToastRef = useRef(false);
   const persistState = useCallback(
     (newConvs: Conversation[], newSettings: AppSettings) => {
-      void saveConversations(newConvs);
-      void saveSettings(newSettings);
+      if (!isReadyRef.current) return;
+      void Promise.all([saveConversations(newConvs), saveSettings(newSettings)]).then(
+        ([convsOk, settingsOk]) => {
+          if (convsOk && settingsOk) {
+            saveErrorToastRef.current = false;
+          } else if (!saveErrorToastRef.current) {
+            // Persistent failures would otherwise toast on every debounced
+            // stream write — surface the first one and stay quiet until a
+            // save succeeds again.
+            saveErrorToastRef.current = true;
+            addToast(
+              'error',
+              'Failed to save changes — they may be lost if the app closes.'
+            );
+          }
+        }
+      );
     },
-    []
+    [addToast]
   );
 
   // Live persistence: streamed deltas arrive many times per second, so we
@@ -188,6 +215,23 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       if (match) return match;
     }
     return activeEndpoint;
+  };
+
+  /**
+   * The model a send should use for `conv` on `endpoint`: the conversation's
+   * model when it still exists in that endpoint's list, otherwise the
+   * endpoint's first model. Covers providers deleted in Settings and models
+   * removed from a still-configured provider.
+   */
+  const modelForEndpoint = (
+    conv: Conversation | undefined,
+    endpoint: EndpointConfig | undefined
+  ): string => {
+    const models = endpoint?.models ?? [];
+    if (conv?.model && models.some((m) => m.id === conv.model)) {
+      return conv.model;
+    }
+    return models[0]?.id ?? '';
   };
 
   /** Jump to a node: reveal the newest reply down that branch. */
@@ -433,7 +477,28 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
 
   const handleSaveSettings = (newSettings: AppSettings) => {
     setSettings(newSettings);
-    persistState(conversations, newSettings);
+
+    // Chats pinned to a provider that no longer exists would keep sending
+    // the deleted provider's model id to whatever endpoint the fallback
+    // resolves to. Re-point them at the active endpoint's first model.
+    const endpointIds = new Set(newSettings.endpoints.map((e) => e.id));
+    const fallbackEndpoint =
+      newSettings.endpoints.find((e) => e.id === newSettings.activeEndpointId) ??
+      newSettings.endpoints[0];
+    const nextConvs = conversations.map((c) =>
+      c.endpointId && !endpointIds.has(c.endpointId)
+        ? {
+            ...c,
+            endpointId: fallbackEndpoint?.id,
+            model: fallbackEndpoint?.models?.[0]?.id,
+            updatedAt: Date.now(),
+          }
+        : c
+    );
+    if (nextConvs.some((c, i) => c !== conversations[i])) {
+      setConversations(nextConvs);
+    }
+    persistState(nextConvs, newSettings);
   };
 
   // Ask the active model for a short, human title on the first message.
@@ -586,7 +651,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     try {
       const reply = await sendChatMessage({
         endpoint,
-        model: targetConv.model || endpoint.models[0]?.id,
+        model: modelForEndpoint(targetConv, endpoint),
         systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
         messages: buildContextForAI(updatedMessages),
         signal: abortController.signal,
@@ -622,7 +687,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
           targetConv.id,
           userMessage.content,
           endpoint,
-          targetConv.model || endpoint.models[0]?.id || '',
+          modelForEndpoint(targetConv, endpoint) || '',
           updatedTitle
         );
       }
@@ -719,7 +784,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     try {
       const reply = await sendChatMessage({
         endpoint,
-        model: conv.model || endpoint.models[0]?.id,
+        model: modelForEndpoint(conv, endpoint),
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
         messages: buildContextForAI(contextMessages),
         signal: abortController.signal,
@@ -842,7 +907,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     try {
       const reply = await sendChatMessage({
         endpoint,
-        model: conv.model || endpoint.models[0]?.id,
+        model: modelForEndpoint(conv, endpoint),
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
         messages: buildContextForAI([...contextBefore, newUser]),
         signal: abortController.signal,
@@ -1000,7 +1065,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     }
 
     const compModel =
-      compSettings.model || conv.model || compEndpoint?.models[0]?.id || '';
+      compSettings.model || modelForEndpoint(conv, compEndpoint) || '';
 
     const toCompress = available.slice(0, compressCount);
     const firstKept = available[compressCount];
@@ -1106,6 +1171,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     dismissToast,
     // Persistence (for keyboard-driven actions that bypass handlers)
     persistState,
+    // False until the persisted db/settings have loaded.
+    isReady,
     // Refs used by the global shortcut handler in App
     compressActionRef,
     // Handlers

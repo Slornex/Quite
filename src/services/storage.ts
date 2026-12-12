@@ -343,16 +343,20 @@ export async function loadSettings(
   return normalizeSettings(null);
 }
 
-export async function saveSettings(settings: AppSettings): Promise<void> {
+export async function saveSettings(settings: AppSettings): Promise<boolean> {
   cacheSessionKeys(settings);
 
   if (window.electronAPI?.settingsSave) {
     try {
-      await window.electronAPI.settingsSave(JSON.stringify(settings));
-      return;
+      const res = await window.electronAPI.settingsSave(JSON.stringify(settings));
+      if (res && res.success === false) {
+        console.error('Failed to save settings:', res.error);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.error('Failed to save settings:', err);
-      return;
+      return false;
     }
   }
 
@@ -363,19 +367,25 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
       endpoints: (settings.endpoints ?? []).map((e) => ({ ...e, apiKey: '' })),
     };
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(sanitized, null, 2));
+    return true;
   } catch (err) {
     console.error('Failed to save settings to localStorage:', err);
+    return false;
   }
 }
 
-export async function saveConversations(conversations: Conversation[]): Promise<void> {
+export async function saveConversations(conversations: Conversation[]): Promise<boolean> {
   if (window.electronAPI?.dbSave) {
     try {
-      await window.electronAPI.dbSave(JSON.stringify({ conversations }));
-      return;
+      const res = await window.electronAPI.dbSave(JSON.stringify({ conversations }));
+      if (res && res.success === false) {
+        console.error('Failed to save conversations:', res.error);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.error('Failed to save conversations:', err);
-      return;
+      return false;
     }
   }
 
@@ -384,7 +394,9 @@ export async function saveConversations(conversations: Conversation[]): Promise<
       STORAGE_KEY,
       JSON.stringify({ conversations } satisfies Partial<DatabaseSchema>, null, 2)
     );
+    return true;
   } catch (err) {
     console.error('Failed to save conversations to localStorage:', err);
+    return false;
   }
 }

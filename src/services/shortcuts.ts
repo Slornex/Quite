@@ -32,42 +32,95 @@ const MODIFIER_KEYS = ['control', 'meta', 'alt', 'shift'];
 
 const normalizeToken = (token: string): string => token.trim().toLowerCase();
 
+// US-layout shifted punctuation -> the unshifted key that produced it.
+// Ctrl+Shift+[ reports e.key '{', so combos must compare on the base key.
+const UNSHIFT_US: Record<string, string> = {
+  '~': '`', '!': '1', '@': '2', '#': '3', '$': '4', '%': '5',
+  '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
+  '_': '-', '+': '=', '{': '[', '}': ']', '|': '\\',
+  ':': ';', '"': "'", '<': ',', '>': '.', '?': '/',
+};
+
+const unshiftKey = (key: string): string => UNSHIFT_US[key] ?? key;
+
+interface ParsedCombo {
+  ctrl: boolean;
+  meta: boolean;
+  alt: boolean;
+  shift: boolean;
+  /** Lowercased, unshift-normalized final key token ('rightalt'/'leftalt' kept as-is). */
+  key: string;
+  /** Raw last token before normalization (for special keys like space/escape). */
+  rawKey: string;
+}
+
+function parseCombo(combo: string): ParsedCombo | null {
+  const parts = combo.split('+').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+
+  const rawKey = parts[parts.length - 1];
+  const keyToken = normalizeToken(rawKey);
+  const mods = parts.slice(0, -1).map(normalizeToken);
+
+  return {
+    ctrl: mods.includes('ctrl') || mods.includes('control'),
+    meta:
+      mods.includes('cmd') ||
+      mods.includes('meta') ||
+      mods.includes('super') ||
+      mods.includes('win'),
+    alt: mods.includes('alt'),
+    shift: mods.includes('shift'),
+    key: unshiftKey(keyToken),
+    rawKey: keyToken,
+  };
+}
+
+/** Canonical form for equality checks: sorted modifiers + normalized key. */
+export function canonicalCombo(combo: string): string {
+  const p = parseCombo(combo);
+  if (!p) return '';
+  const mods: string[] = [];
+  if (p.ctrl) mods.push('ctrl');
+  if (p.meta) mods.push('meta');
+  if (p.alt) mods.push('alt');
+  if (p.shift) mods.push('shift');
+  mods.push(p.key);
+  return mods.join('+');
+}
+
 export function matchShortcut(e: KeyboardEvent, combo: string): boolean {
   if (!combo || !combo.trim()) return false;
 
-  const parts = combo.split('+').map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0) return false;
-
-  const keyToken = normalizeToken(parts[parts.length - 1]);
+  const parsed = parseCombo(combo);
+  if (!parsed) return false;
 
   // Dedicated right/left Alt (e.code based, since e.key is just "Alt").
   // AltGr shows up as Ctrl+Alt, so extra modifiers must not match.
-  if (keyToken === 'rightalt' || keyToken === 'leftalt') {
-    const expected = keyToken === 'rightalt' ? 'AltRight' : 'AltLeft';
-    return e.code === expected && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  if (parsed.rawKey === 'rightalt' || parsed.rawKey === 'leftalt') {
+    const expected = parsed.rawKey === 'rightalt' ? 'AltRight' : 'AltLeft';
+    return (
+      e.code === expected &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.shiftKey
+    );
   }
 
-  if (MODIFIER_KEYS.includes(keyToken)) return false;
+  if (MODIFIER_KEYS.includes(parsed.rawKey)) return false;
 
-  const mods = parts.slice(0, -1).map(normalizeToken);
-  const ctrl = mods.includes('ctrl') || mods.includes('control');
-  const meta =
-    mods.includes('cmd') ||
-    mods.includes('meta') ||
-    mods.includes('super') ||
-    mods.includes('win');
-  const alt = mods.includes('alt');
-  const shift = mods.includes('shift');
+  if (e.ctrlKey !== parsed.ctrl) return false;
+  if (e.metaKey !== parsed.meta) return false;
+  if (e.altKey !== parsed.alt) return false;
+  if (e.shiftKey !== parsed.shift) return false;
 
-  if (e.ctrlKey !== ctrl) return false;
-  if (e.metaKey !== meta) return false;
-  if (e.altKey !== alt) return false;
-  if (e.shiftKey !== shift) return false;
+  const lowered = unshiftKey(e.key).toLowerCase();
 
-  if (keyToken === 'space') return e.key === ' ' || e.key === 'Spacebar';
-  if (keyToken === 'esc' || keyToken === 'escape') return e.key === 'Escape';
+  if (parsed.rawKey === 'space') return e.key === ' ' || e.key === 'Spacebar';
+  if (parsed.rawKey === 'esc' || parsed.rawKey === 'escape') return e.key === 'Escape';
 
-  return e.key.toLowerCase() === keyToken;
+  return lowered === parsed.key;
 }
 
 // Turn a captured keyboard event into a serializable combo string like "Ctrl+Shift+K".
@@ -82,7 +135,7 @@ export function comboFromEvent(e: KeyboardEvent): string {
   if (e.altKey) parts.push('Alt');
   if (e.shiftKey) parts.push('Shift');
 
-  let key = e.key;
+  let key = unshiftKey(e.key);
   if (key === ' ') key = 'Space';
   else if (key.length === 1) key = key.toUpperCase();
   else key = key.charAt(0).toUpperCase() + key.slice(1);

@@ -67,6 +67,7 @@ export default function App() {
     toasts,
     addToast,
     dismissToast,
+    isReady,
     compressActionRef,
     handleSelectBranch,
     handleForkToNewChat,
@@ -190,6 +191,8 @@ export default function App() {
     }
 
     const onKey = (e: KeyboardEvent) => {
+      // Nothing is safe to do until the persisted db/settings have loaded.
+      if (!isReady) return;
       const target = e.target as HTMLElement | null;
       const typingElsewhere =
         !!target?.closest?.('input, textarea, [contenteditable="true"]') &&
@@ -386,6 +389,7 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    isReady,
     settings.shortcuts,
     isSettingsOpen,
     diagramOpen,
@@ -479,6 +483,20 @@ export default function App() {
       window.removeEventListener('blur', clear);
     };
   }, [isSettingsOpen, diagramOpen]);
+
+  // Hold the UI until the persisted db/settings finish loading — rendering
+  // (or accepting input into) default state first would let pre-load actions
+  // overwrite real data on disk.
+  if (!isReady) {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-th-main text-th-muted">
+        <div className="flex items-center gap-3 text-sm">
+          <RefreshCw className="w-4 h-4 animate-spin" />
+          <span>Loading…</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-th-main text-th-text">
