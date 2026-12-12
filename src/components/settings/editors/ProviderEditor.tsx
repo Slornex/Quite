@@ -81,6 +81,19 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     ],
   },
   {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    models: [
+      { id: 'moonshotai/kimi-k3.1-pro', nickname: 'Kimi K3.1 Pro' },
+      { id: 'deepseek-ai/deepseek-v4-pro', nickname: 'DeepSeek V4 Pro' },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', nickname: 'Nemotron 3 Ultra' },
+      { id: 'mistralai/mistral-large-4-1t-a52b', nickname: 'Mistral Large 4' },
+      { id: 'z-ai/glm-5.3-flash', nickname: 'GLM 5.3 Flash' },
+      { id: 'meta/llama-3.3-70b-instruct', nickname: 'Llama 3.3 70B' },
+    ],
+  },
+  {
     id: 'ollama',
     name: 'Ollama (Local)',
     baseUrl: 'http://localhost:11434/v1',
