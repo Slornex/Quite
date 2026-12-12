@@ -177,7 +177,6 @@ export const MessageRow = React.memo(function MessageRow({
               }`}
               style={{
                 fontSize: isUser ? undefined : `calc(0.875rem * ${textSizeScale})`,
-                maxWidth: !isUser && !isCompressed ? `${Math.min(messageWidthScale, 1) * 100}%` : undefined,
               }}
             >
               {isUser ? (

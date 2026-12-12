@@ -258,7 +258,7 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     shortcuts: resolveShortcuts(settings.shortcuts),
     compression: { ...defaultCompressionSettings, ...(settings.compression || {}) },
     textSizeScale: settings.textSizeScale ?? 1.1,
-    messageWidthScale: settings.messageWidthScale ?? 1.0,
+    messageWidthScale: Math.min(Math.max(settings.messageWidthScale ?? 1.0, 0.7), 1.0),
     personalizeChatTitles: settings.personalizeChatTitles ?? true,
   };
 }

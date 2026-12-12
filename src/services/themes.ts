@@ -1,4 +1,5 @@
 import { FontId, ThemeId, ThemeMode } from '../types';
+import { ensureFontLoaded } from './fonts';
 
 /**
  * Every theme family ships a dark AND a light variant. The Auto / Dark /
@@ -557,6 +558,9 @@ export function applyUiPreferences({
   const root = document.documentElement;
   const font = FONTS.find((f) => f.id === fontFamily)?.stack ?? FONTS[0].stack;
   root.style.setProperty('--th-font', font);
+  // Fetch the family's stylesheet chunk on first use; --th-font already
+  // names it, so text swaps in when the font finishes loading.
+  ensureFontLoaded(fontFamily);
   if (highContrastText) {
     root.setAttribute('data-contrast', 'high');
   } else {

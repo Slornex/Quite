@@ -24,6 +24,7 @@ import { ChatMessage, ModelGroup, SystemRole } from '../../types';
 import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../../services/branches';
 import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../services/storage';
 import { MessageRow } from './MessageRow';
+import { useVirtualRows } from './useVirtualRows';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
@@ -77,6 +78,13 @@ interface ChatAreaProps {
   onTextSizeScaleChange?: (value: number) => void;
   onMessageWidthScaleChange?: (value: number) => void;
 }
+
+// Height guess for the virtualizer before ResizeObserver reports the real
+// size: base row + markdown growth by content length + the pb-8/sm:pb-10 gap.
+const estimateMessageRowHeight = (m: ChatMessage): number =>
+  (m.role === 'user' ? 64 : 128) +
+  Math.min(560, Math.ceil((m.content?.length ?? 0) / 350) * 40) +
+  40;
 
 const LOADING_WORDS = [
   'Thinking',
@@ -302,16 +310,42 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       else byParent.set(key, [m.id]);
     }
     const info = new Map<string, { index: number; total: number }>();
-    for (const m of tree) {
-      const group = byParent.get(m.parentId ?? 'root') || [];
+    for (const group of byParent.values()) {
       if (group.length > 1) {
-        info.set(m.id, { index: group.indexOf(m.id), total: group.length });
+        group.forEach((id, index) => info.set(id, { index, total: group.length }));
       }
     }
     return info;
   }, [tree]);
 
   const lastMessage = messages[messages.length - 1];
+
+  // Rows fed to the virtualizer: the pending-reply node stays unmounted
+  // (same as the old `return null`), and each item carries a height guess
+  // used until ResizeObserver reports the real one.
+  const rowItems = useMemo(
+    () =>
+      messages
+        .filter((m) => {
+          const isCompressed = isCompressionCheckpoint(m);
+          const isUser = m.role === 'user' && !isCompressed;
+          const isPendingReply =
+            !isUser &&
+            !isCompressed &&
+            isLoading &&
+            !m.content &&
+            m.id === lastMessage?.id;
+          return !isPendingReply;
+        })
+        .map((m) => ({
+          key: m.id,
+          estimate: estimateMessageRowHeight(m),
+          m,
+        })),
+    [messages, isLoading, lastMessage?.id]
+  );
+  const virtualRows = useVirtualRows(scrollRef, rowItems);
+
   const chatKey = conversationId ?? messages[0]?.id ?? 'empty';
   const isOpeningChat =
     messages.length > 0 && chatKey !== chatReadyKey && !pendingFocusIdRef.current;
@@ -859,7 +893,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     <input
                       type="range"
                       min="0.7"
-                      max="1.3"
+                      max="1.0"
                       step="0.01"
                       value={messageWidthScale}
                       onChange={(e) => onMessageWidthScaleChange?.(parseFloat(e.target.value))}
@@ -882,7 +916,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onTouchStart={handleWheel}
           className={`scroll-instant flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
         >
-          <div ref={contentRef} className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto space-y-8 sm:space-y-10">
+          <div ref={contentRef} className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
@@ -916,79 +950,99 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                 </div>
               </div>
             ) : (
-              messages.map((m) => {
-                const isCompressed = isCompressionCheckpoint(m);
-                const isUser = m.role === 'user' && !isCompressed;
-                const isEditing = editingId === m.id;
-                // The empty assistant node is the streaming slot: it stays
-                // unrendered until the first delta arrives (a slim thinking
-                // row shows at the end of the list instead).
-                const isPendingReply =
-                  !isUser && !isCompressed && isLoading && !m.content && m.id === lastMessage?.id;
-                if (isPendingReply) return null;
-                const isStreaming =
-                  !isUser && !isCompressed && isLoading && m.id === lastMessage?.id;
-                const sibling = siblingInfo.get(m.id) ?? null;
+              <>
+                <div style={{ height: virtualRows.topPad }} aria-hidden="true" />
+                {rowItems.slice(virtualRows.start, virtualRows.end).map((item) => {
+                  const m = item.m;
+                  const isCompressed = isCompressionCheckpoint(m);
+                  const isUser = m.role === 'user' && !isCompressed;
+                  const isEditing = editingId === m.id;
+                  const isStreaming =
+                    !isUser && !isCompressed && isLoading && m.id === lastMessage?.id;
+                  const sibling = siblingInfo.get(m.id) ?? null;
 
-                return (
-                  <MessageRow
-                    key={m.id}
-                    m={m}
-                    siblingIndex={sibling?.index ?? null}
-                    siblingTotal={sibling?.total ?? 1}
-                    isStreaming={isStreaming}
-                    isLoading={isLoading}
-                    isEditing={isEditing}
-                    // Only the row being edited receives live text, so
-                    // keystrokes don't invalidate every other row's memo.
-                    editText={isEditing ? editText : ''}
-                    isCopied={copiedId === m.id}
-                    textSizeScale={textSizeScale}
-                    messageWidthScale={messageWidthScale}
-                    onEditTextChange={handleEditTextChange}
-                    onStartEdit={startEdit}
-                    onCancelEdit={cancelEdit}
-                    onCommitEdit={commitEdit}
-                    onCopy={handleCopy}
-                    onOpenFork={openForkDialog}
-                    onChangeVariant={stableChangeVariant}
-                    onRegenerate={stableRegenerate}
-                    onToggleCheckpoint={stableToggleCheckpoint}
-                    onContextMenu={handleRowContextMenu}
-                  />
-                );
-              })
+                  return (
+                    <div
+                      key={m.id}
+                      ref={virtualRows.registerRow(item.key)}
+                      className="min-w-0 pb-8 sm:pb-10"
+                    >
+                      <MessageRow
+                        m={m}
+                        siblingIndex={sibling?.index ?? null}
+                        siblingTotal={sibling?.total ?? 1}
+                        isStreaming={isStreaming}
+                        isLoading={isLoading}
+                        isEditing={isEditing}
+                        // Only the row being edited receives live text, so
+                        // keystrokes don't invalidate every other row's memo.
+                        editText={isEditing ? editText : ''}
+                        isCopied={copiedId === m.id}
+                        textSizeScale={textSizeScale}
+                        messageWidthScale={messageWidthScale}
+                        onEditTextChange={handleEditTextChange}
+                        onStartEdit={startEdit}
+                        onCancelEdit={cancelEdit}
+                        onCommitEdit={commitEdit}
+                        onCopy={handleCopy}
+                        onOpenFork={openForkDialog}
+                        onChangeVariant={stableChangeVariant}
+                        onRegenerate={stableRegenerate}
+                        onToggleCheckpoint={stableToggleCheckpoint}
+                        onContextMenu={handleRowContextMenu}
+                      />
+                    </div>
+                  );
+                })}
+                <div style={{ height: virtualRows.bottomPad }} aria-hidden="true" />
+              </>
             )}
 
-            {/* Slim in-chat thinking row while the model hasn't emitted
-                its first token yet (the pending node itself stays hidden). */}
-            {isLoading &&
+            {/* Tail rows (thinking / compressing / error) stay mounted at the
+                document end; spacing between them replaces the old space-y. */}
+            {((isLoading &&
               lastMessage &&
               lastMessage.role === 'assistant' &&
               !isCompressionCheckpoint(lastMessage) &&
-              !lastMessage.content && (
-                <div className="message-enter flex items-center gap-3 pl-1">
-                  <LoadingIndicator />
-                </div>
-              )}
+              !lastMessage.content) ||
+              isCompressing ||
+              errorMessage) && (
+              <div
+                className={`space-y-8 sm:space-y-10 ${
+                  rowItems.length === 0 ? 'mt-8 sm:mt-10' : ''
+                }`}
+              >
+                {/* Slim in-chat thinking row while the model hasn't emitted
+                    its first token yet (the pending node stays unmounted). */}
+                {isLoading &&
+                  lastMessage &&
+                  lastMessage.role === 'assistant' &&
+                  !isCompressionCheckpoint(lastMessage) &&
+                  !lastMessage.content && (
+                    <div className="message-enter flex items-center gap-3 pl-1">
+                      <LoadingIndicator />
+                    </div>
+                  )}
 
-            {isCompressing && (
-              <div className="message-enter flex flex-col items-center gap-3 my-3">
-                <div className="flex items-center gap-3 w-full">
-                  <div className="flex-1 h-px bg-amber-500/25" />
-                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    Compressing...
-                  </span>
-                  <div className="flex-1 h-px bg-amber-500/25" />
-                </div>
-              </div>
-            )}
+                {isCompressing && (
+                  <div className="message-enter flex flex-col items-center gap-3 my-3">
+                    <div className="flex items-center gap-3 w-full">
+                      <div className="flex-1 h-px bg-amber-500/25" />
+                      <span className="flex items-center gap-1.5 text-[11px] font-medium text-amber-300 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Compressing...
+                      </span>
+                      <div className="flex-1 h-px bg-amber-500/25" />
+                    </div>
+                  </div>
+                )}
 
-            {errorMessage && (
-              <div className="flex items-center gap-2.5 p-3.5 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500 text-xs max-w-xl mx-auto">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
-                <span>{errorMessage}</span>
+                {errorMessage && (
+                  <div className="flex items-center gap-2.5 p-3.5 bg-red-500/10 border border-red-500/30 rounded-xl text-red-500 text-xs max-w-xl mx-auto">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -299,7 +299,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
         <input
           type="range"
           min="0.7"
-          max="1.3"
+          max="1.0"
           step="0.01"
           value={messageWidthScale}
           onChange={(e) => onMessageWidthScaleChange(parseFloat(e.target.value))}
