@@ -118,6 +118,38 @@ function caretHeight(style: CSSStyleDeclaration): number {
   return fs * 1.2;
 }
 
+/** Hide the overlay when its insertion point is clipped or covered by UI. */
+function isCaretVisible(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  caret: CaretTarget
+): boolean {
+  const x = caret.x + 1;
+  const y = caret.y + caret.h * CARET_HEIGHT_RATIO * 0.5;
+  const host = el.getBoundingClientRect();
+  const hostLeft = host.left + el.clientLeft;
+  const hostTop = host.top + el.clientTop;
+  if (
+    x < hostLeft || x > hostLeft + el.clientWidth ||
+    y < hostTop || y > hostTop + el.clientHeight
+  ) return false;
+
+  let ancestor = el.parentElement;
+  while (ancestor && ancestor !== document.body) {
+    const style = getComputedStyle(ancestor);
+    const rect = ancestor.getBoundingClientRect();
+    const clipsX = /^(auto|scroll|hidden|clip)$/.test(style.overflowX);
+    const clipsY = /^(auto|scroll|hidden|clip)$/.test(style.overflowY);
+    if (
+      (clipsX && (x < rect.left + ancestor.clientLeft || x > rect.left + ancestor.clientLeft + ancestor.clientWidth)) ||
+      (clipsY && (y < rect.top + ancestor.clientTop || y > rect.top + ancestor.clientTop + ancestor.clientHeight))
+    ) return false;
+    ancestor = ancestor.parentElement;
+  }
+
+  const hit = document.elementFromPoint(x, y);
+  return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
+}
+
 /** True for editable elements the caret can track. */
 function isCaretEditable(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement))
@@ -194,7 +226,6 @@ export const TextCaret: React.FC = () => {
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
       const el = caretRef.current;
-      const tgt = target.current;
 
       // The caret's target goes stale whenever the focused field moves
       // without an input event — sidebar collapse, window drag, modal
@@ -242,6 +273,7 @@ export const TextCaret: React.FC = () => {
         hostRect.current = null;
       }
 
+      const tgt = target.current;
       if (el) {
         if (tgt) {
           const cur = current.current;
@@ -265,11 +297,15 @@ export const TextCaret: React.FC = () => {
           // Never draw outside the window — a stale/glitched measurement
           // (theme swap, hidden field) must not leave a stray line behind.
           const onScreen =
-            c.x > -80 &&
-            c.x < window.innerWidth + 80 &&
-            c.y > -80 &&
-            c.y < window.innerHeight + 80;
+            c.x >= 0 &&
+            c.x < window.innerWidth &&
+            c.y >= 0 &&
+            c.y < window.innerHeight &&
+            isCaretEditable(active) &&
+            isCaretVisible(active, c);
           if (!onScreen) {
+            current.current = null;
+            stretch.current = 0;
             el.style.opacity = '0';
           } else {
           const s = 1 + stretch.current;
