@@ -211,6 +211,30 @@ export const TextCaret: React.FC = () => {
           r.width !== prev.width ||
           r.height !== prev.height
         ) {
+          // Keep the caret anchored to the field while its surrounding UI is
+          // moving (for example, during a sidebar or editor transition). The
+          // next measurement corrects for wrapping and selection changes, but
+          // shifting both points now prevents the overlay from trailing behind.
+          if (prev) {
+            const dx = r.left - prev.left;
+            const dy = r.top - prev.top;
+            if (dx || dy) {
+              if (target.current) {
+                target.current = {
+                  ...target.current,
+                  x: target.current.x + dx,
+                  y: target.current.y + dy,
+                };
+              }
+              if (current.current) {
+                current.current = {
+                  ...current.current,
+                  x: current.current.x + dx,
+                  y: current.current.y + dy,
+                };
+              }
+            }
+          }
           hostRect.current = r;
           queueMeasure();
         }

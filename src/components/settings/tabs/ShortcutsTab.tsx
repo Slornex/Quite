@@ -1,5 +1,5 @@
-import React from 'react';
-import { Keyboard } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Keyboard, Search, X } from 'lucide-react';
 import { ShortcutConfig } from '../../../types';
 import { defaultShortcuts, displayCombo } from '../../../services/shortcuts';
 
@@ -72,6 +72,17 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
   onRecord,
   onReset,
 }) => {
+  const [search, setSearch] = useState('');
+  const filteredFields = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return SHORTCUT_FIELDS;
+    return SHORTCUT_FIELDS.filter((field) =>
+      `${field.label} ${field.desc} ${field.key} ${displayCombo(shortcuts?.[field.key] ?? defaultShortcuts[field.key])}`
+        .toLowerCase()
+        .includes(query)
+    );
+  }, [search, shortcuts]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-start justify-between">
@@ -89,7 +100,29 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
         </button>
       </div>
 
-      {SHORTCUT_FIELDS.map((field) => (
+      <label className="relative block">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-th-faint pointer-events-none" />
+        <input
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search shortcuts…"
+          aria-label="Search keyboard shortcuts"
+          className="w-full pl-9 pr-9 py-2.5 text-sm rounded-xl bg-th-panel border border-th-border text-th-text placeholder:text-th-faint focus:outline-none focus:border-th-accent/60"
+        />
+        {search && (
+          <button
+            type="button"
+            onClick={() => setSearch('')}
+            aria-label="Clear shortcut search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-th-muted hover:text-th-text"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </label>
+
+      {filteredFields.length ? filteredFields.map((field) => (
         <div
           key={field.key}
           className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3"
@@ -107,7 +140,9 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
             )}
           </button>
         </div>
-      ))}
+      )) : (
+        <p className="py-6 text-center text-sm text-th-muted">No shortcuts match “{search}”.</p>
+      )}
 
       <div className="p-3 bg-th-sidebar/60 rounded-xl border border-th-border flex items-start gap-3">
         <Keyboard className="w-5 h-5 text-emerald-400 mt-0.5 shrink-0" />

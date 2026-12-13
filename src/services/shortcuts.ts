@@ -14,8 +14,8 @@ export const defaultShortcuts: ShortcutConfig = {
   searchChats: 'Ctrl+/',
   copyLastReply: 'Ctrl+Shift+C',
   exportChat: 'Ctrl+E',
-  nextChat: 'Ctrl+Shift+]',
-  prevChat: 'Ctrl+Shift+[',
+  nextChat: 'Ctrl+[',
+  prevChat: 'Ctrl+]',
 };
 
 // Merge saved shortcuts over defaults, applying migrations for keys whose
@@ -25,6 +25,8 @@ export function resolveShortcuts(saved?: Partial<ShortcutConfig> | null): Shortc
   if (merged.compactMode === 'Ctrl+L') {
     merged.compactMode = defaultShortcuts.compactMode;
   }
+  if (merged.nextChat === 'Ctrl+Shift+]') merged.nextChat = defaultShortcuts.nextChat;
+  if (merged.prevChat === 'Ctrl+Shift+[') merged.prevChat = defaultShortcuts.prevChat;
   return merged;
 }
 
