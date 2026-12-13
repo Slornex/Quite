@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Trash2, Star, Copy } from 'lucide-react';
 
 interface SystemRoleEditorProps {
@@ -46,13 +47,15 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
       ? 'New Role'
       : 'Edit Role';
 
-  return (
+  return createPortal((
     <div
-      className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
       <div
-        className="bg-th-panel border border-th-border w-[560px] max-w-[85vw] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="bg-th-panel border border-th-border w-[560px] max-w-[min(560px,94vw)] max-h-[90vh] rounded-2xl flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 border-b border-th-border flex items-center justify-between">
@@ -228,5 +231,5 @@ export const SystemRoleEditor: React.FC<SystemRoleEditorProps> = ({
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 };

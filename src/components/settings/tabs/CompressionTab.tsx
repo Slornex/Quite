@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shrink } from 'lucide-react';
+import { Shrink, Gauge, SlidersHorizontal, Sparkles, RotateCcw } from 'lucide-react';
 import { CompressionSettings, CompressionStyle, EndpointConfig } from '../../../types';
 import { defaultCompressionSettings, COMPRESSION_PRESETS } from '../../../services/storage';
 
@@ -19,7 +19,7 @@ const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,
   className = '',
 }) => (
-  <div className={`bg-th-panel border border-th-border rounded-2xl p-5 ${className}`}>
+  <div className={`bg-th-panel border border-th-border rounded-2xl p-4 ${className}`}>
     {children}
   </div>
 );
@@ -43,36 +43,41 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
   const style = compression?.style ?? 'balanced';
 
   return (
-    <div className="flex flex-col gap-6 max-w-2xl">
-      <div>
-        <h3 className="text-sm font-semibold text-th-text mb-1">Context Compression</h3>
-        <p className="text-xs text-th-muted">
-          Older messages are summarized into a checkpoint so long chats stay
-          fast and cheap. Full history is always kept in the chat and map.
-        </p>
+    <div className="flex flex-col gap-1 max-w-3xl">
+      <div className="flex items-center gap-3 rounded-2xl border border-th-border bg-gradient-to-r from-th-surface/80 to-th-panel p-4">
+        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+          <Shrink className="w-5 h-5" />
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold text-th-text">Context compression</h3>
+          <p className="text-[11px] text-th-muted mt-0.5">
+            Choose what to keep and how summaries are created.
+          </p>
+        </div>
       </div>
 
-      {/* ── Scope ───────────────────────────────────────── */}
-      <div className="flex flex-col gap-2.5">
-        <SectionLabel>Scope</SectionLabel>
-        <Card>
+      {/* Compression behavior */}
+      <Card>
+          <div className="flex items-center gap-2 mb-3">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-th-muted" />
+            <SectionLabel>Compression behavior</SectionLabel>
+          </div>
           <FieldLabel
             title="What gets compressed"
-            hint="Choose which messages are folded into the checkpoint when you compress."
           />
-          <div className="grid grid-cols-1 gap-2 mt-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-3">
             {(
               [
                 {
                   id: 'from_checkpoint' as const,
                   title: 'Whole chat from last checkpoint',
                   badge: 'Default',
-                  desc: 'Compresses everything since the last checkpoint (or the start of the chat), regardless of message count.',
+                  desc: 'Compress everything since the last checkpoint.',
                 },
                 {
                   id: 'keep_recent' as const,
                   title: 'Keep recent messages',
-                  desc: 'Compresses older messages but keeps the latest N messages verbatim after the checkpoint.',
+                  desc: 'Keep the latest messages unchanged.',
                 },
               ] as const
             ).map((opt) => {
@@ -82,6 +87,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => onUpdate({ mode: opt.id })}
+                  aria-pressed={active}
                   className={`flex items-start gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     active
                       ? 'border-emerald-500/60 bg-emerald-500/10'
@@ -114,12 +120,9 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
           </div>
 
           {mode === 'keep_recent' && (
-            <div className="flex items-center justify-between mt-4 pt-4 border-t border-th-border gap-4">
+            <div className="flex items-center justify-between mt-3 pt-3 border-t border-th-border gap-4">
               <div>
                 <p className="text-xs text-th-text-2 font-medium">Messages to keep verbatim</p>
-                <p className="text-[11px] text-th-faint mt-0.5">
-                  Recent messages stay untouched after the checkpoint.
-                </p>
               </div>
               <input
                 type="number"
@@ -140,13 +143,12 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
               />
             </div>
           )}
-        </Card>
-      </div>
 
-      {/* ── Automation ──────────────────────────────────── */}
-      <div className="flex flex-col gap-2.5">
-        <SectionLabel>Automation</SectionLabel>
-        <Card>
+          <div className="mt-5 pt-4 border-t border-th-border">
+            <div className="flex items-center gap-2 mb-3">
+              <Gauge className="w-3.5 h-3.5 text-th-muted" />
+              <SectionLabel>Automation</SectionLabel>
+            </div>
           <div className="flex items-center justify-between gap-4">
             <FieldLabel
               title="Auto-compress"
@@ -170,12 +172,9 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
           </div>
 
           {compression?.autoCompress && (
-            <div className="flex items-center justify-between mt-4 pt-4 border-t border-th-border gap-4">
+            <div className="flex items-center justify-between mt-3 pt-3 border-t border-th-border gap-4">
               <div>
                 <p className="text-xs text-th-text-2 font-medium">Token threshold</p>
-                <p className="text-[11px] text-th-faint mt-0.5">
-                  Approximate active-context size that triggers compression.
-                </p>
               </div>
               <input
                 type="number"
@@ -197,17 +196,17 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
               />
             </div>
           )}
-        </Card>
-      </div>
+          </div>
+      </Card>
 
-      {/* ── Summary ─────────────────────────────────────── */}
+      {/* Summary output */}
       <div className="flex flex-col gap-2.5">
-        <SectionLabel>Summary</SectionLabel>
         <Card>
-          <FieldLabel
-            title="Summary style"
-            hint="Pick a standard compaction format, or write your own prompt below."
-          />
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles className="w-3.5 h-3.5 text-th-muted" />
+            <SectionLabel>Summary output</SectionLabel>
+          </div>
+          <FieldLabel title="Summary style" />
           <div className="grid grid-cols-2 gap-2 mt-4">
             {(Object.keys(COMPRESSION_PRESETS) as Exclude<CompressionStyle, 'custom'>[]).map(
               (key) => {
@@ -242,18 +241,11 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
               }`}
             >
               <p className="text-xs font-medium text-th-text">Custom</p>
-              <p className="text-[10px] text-th-muted mt-1 leading-snug">
-                Edit the prompt directly for your own compaction format.
-              </p>
             </button>
           </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3 mt-5 pt-4 border-t border-th-border">
             <FieldLabel
               title="Compression prompt"
-              hint="Instructions sent to the model when creating a checkpoint."
             />
             <button
               type="button"
@@ -263,28 +255,29 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                   prompt: defaultCompressionSettings.prompt,
                 })
               }
-              className="px-2.5 py-1 text-[11px] rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-2 py-1.5 text-[11px] text-th-muted hover:text-th-text transition-colors cursor-pointer shrink-0"
             >
+              <RotateCcw className="w-3 h-3" />
               Reset default
             </button>
           </div>
           <textarea
-            rows={5}
+            rows={4}
             value={compression?.prompt ?? defaultCompressionSettings.prompt}
             onChange={(e) => onUpdate({ style: 'custom', prompt: e.target.value })}
-            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2.5 text-xs text-th-text leading-relaxed resize-y hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors font-mono"
+            className="w-full mt-3 bg-th-surface border border-th-border rounded-xl px-3 py-2.5 text-xs text-th-text leading-relaxed resize-y hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors font-mono"
           />
         </Card>
       </div>
 
-      {/* ── Model ───────────────────────────────────────── */}
+      {/* Model selection */}
       <div className="flex flex-col gap-2.5">
-        <SectionLabel>Model</SectionLabel>
         <Card>
-          <FieldLabel
-            title="Compression model"
-            hint="Use a dedicated model for summarizing, or the active conversation's model."
-          />
+          <div className="flex items-center gap-2 mb-3">
+            <Shrink className="w-3.5 h-3.5 text-th-muted" />
+            <SectionLabel>Model</SectionLabel>
+          </div>
+          <FieldLabel title="Compression model" />
           <select
             value={
               compression?.endpointId && compression?.model
@@ -303,7 +296,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                 });
               }
             }}
-            className="w-full mt-4 bg-th-surface border border-th-border rounded-lg px-3 py-2 text-xs text-th-text hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors cursor-pointer"
+            className="w-full mt-3 bg-th-surface border border-th-border rounded-xl px-3 py-2.5 text-xs text-th-text hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors cursor-pointer"
           >
             <option value="">Use active chat model (default)</option>
             {endpoints
@@ -321,15 +314,6 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
         </Card>
       </div>
 
-      {/* Info note */}
-      <div className="flex items-start gap-3 p-4 bg-th-sidebar/60 rounded-2xl border border-th-border">
-        <Shrink className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-        <p className="text-xs text-th-muted leading-relaxed">
-          Compressing creates a checkpoint node in your conversation tree.
-          Future replies only send the checkpoint summary plus recent messages
-          to the model — the full history stays available in the chat and map.
-        </p>
-      </div>
     </div>
   );
 };

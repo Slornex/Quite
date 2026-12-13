@@ -118,8 +118,8 @@ export type ThemeId =
   | 'forest'
   | 'snow';
 
-/** auto = follow the OS; dark/light = pinned scheme. */
-export type ThemeMode = 'auto' | 'dark' | 'light';
+/** auto follows the OS; OLED pins the theme to the deepest dark palette. */
+export type ThemeMode = 'auto' | 'dark' | 'light' | 'oled';
 
 export type FontId =
   | 'default'
@@ -138,7 +138,7 @@ export interface AppSettings {
   systemRoles: SystemRole[];
   defaultSystemRoleId?: string;
   theme: ThemeId;
-  /** Color-scheme preference; 'auto' follows the OS. Defaults to 'auto'. */
+  /** Color-scheme preference; 'auto' follows the OS. */
   themeMode?: ThemeMode;
   fontFamily?: FontId;
   /** Boosts text contrast for readability. */

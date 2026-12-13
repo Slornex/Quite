@@ -2,8 +2,8 @@ import { FontId, ThemeId, ThemeMode } from '../types';
 import { ensureFontLoaded } from './fonts';
 
 /**
- * Every theme family ships a dark AND a light variant. The Auto / Dark /
- * Light mode toggle picks the variant; the theme picker picks the family.
+ * Every theme family ships a dark AND a light variant. The color-scheme
+ * selector picks the variant; OLED keeps each theme's accents on black surfaces.
  * Palettes are applied as inline custom properties on <html> so variants
  * stay data-driven in one place instead of duplicated CSS blocks.
  */
@@ -498,20 +498,22 @@ function systemPrefersDark(): boolean {
  * 'auto' (and legacy missing values) follow the OS live.
  */
 export function resolveVariantMode(mode?: ThemeMode): VariantMode {
-  if (mode === 'dark' || mode === 'light') return mode;
+  if (mode === 'dark' || mode === 'oled') return 'dark';
+  if (mode === 'light') return 'light';
   return systemPrefersDark() ? 'dark' : 'light';
 }
 
 /** Preview swatches for the theme picker, taken from a variant's palette. */
 export function themePreview(
   theme: ThemeOption,
-  mode: VariantMode
+  mode: VariantMode,
+  oled = false
 ): { bg: string; sidebar: string; surface: string; userBubble: string; accent: string } {
   const p = theme[mode];
   return {
-    bg: p.main,
-    sidebar: p.sidebar,
-    surface: p.surface,
+    bg: oled ? '#000000' : p.main,
+    sidebar: oled ? '#000000' : p.sidebar,
+    surface: oled ? '#080808' : p.surface,
     userBubble: p.user,
     accent: p.accent,
   };
@@ -520,7 +522,28 @@ export function themePreview(
 export function applyTheme(themeId?: ThemeId, themeMode?: ThemeMode) {
   const id = normalizeThemeId(themeId);
   const mode = resolveVariantMode(themeMode);
-  const palette = THEMES.find((t) => t.id === id)![mode];
+  const darkPalette = THEMES.find((t) => t.id === id)!.dark;
+  const palette = themeMode === 'oled'
+    ? {
+        ...darkPalette,
+        main: '#000000',
+        sidebar: '#000000',
+        panel: '#000000',
+        surface: '#080808',
+        elevated: '#111111',
+        input: '#090909',
+        borderSubtle: '#111111',
+        border: '#1d1d1d',
+        borderStrong: '#333333',
+        codeBg: '#000000',
+        codeHeader: '#080808',
+        codeInlineBg: '#171717',
+        scroll: '#333333',
+        scrollHover: '#555555',
+        shimmerBase: '#080808',
+        shimmerPeak: '#171717',
+      }
+    : THEMES.find((t) => t.id === id)![mode];
   const root = document.documentElement;
 
   root.setAttribute('data-theme', id);

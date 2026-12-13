@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 
 interface UnsavedChangesDialogProps {
   message: string;
@@ -17,9 +18,9 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
   onBack,
   onSave,
 }) => {
-  return (
+  return createPortal((
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-150"
       onClick={onBack}
     >
       <div
@@ -54,5 +55,5 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
         </div>
       </div>
     </div>
-  );
+  ), document.body);
 };

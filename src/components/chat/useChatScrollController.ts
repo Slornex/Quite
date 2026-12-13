@@ -238,7 +238,6 @@ export function useChatScrollController({
         (savedScrollFollowBottom === undefined && typeof savedScrollTop === 'number')
         ? 'reading'
         : 'follow';
-      setReadyId(null);
 
       const savedTop = savedScrollTop;
       const position = () => {
@@ -251,13 +250,17 @@ export function useChatScrollController({
         }
       };
       position();
+      // The initial scroll target is applied synchronously, so the chat is
+      // usable immediately after reload. Follow-up frames still correct for
+      // rows and fonts settling, but a throttled or suspended rAF must never
+      // leave the opening overlay covering the conversation indefinitely.
+      setReadyId(id);
       const first = requestAnimationFrame(() => {
         position();
         const second = requestAnimationFrame(() => {
           position();
           const distance = nodeDistance(el);
           setShowScrollButton(distance > 200);
-          setReadyId(id);
           queueSave();
         });
         restoreFramesRef.current.push(second);

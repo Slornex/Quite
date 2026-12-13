@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Type, Contrast, MousePointer2, ZoomIn, Minimize, RotateCcw } from 'lucide-react';
+import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Circle, Type, Contrast, MousePointer2, ZoomIn, Minimize, RotateCcw } from 'lucide-react';
 import { FontId, ThemeId, ThemeMode } from '../../../types';
 import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
 import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../../services/storage';
@@ -26,6 +26,7 @@ const MODES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
   { id: 'auto', label: 'Auto', icon: <MonitorSmartphone className="w-3.5 h-3.5" /> },
   { id: 'dark', label: 'Dark', icon: <Moon className="w-3.5 h-3.5" /> },
   { id: 'light', label: 'Light', icon: <Sun className="w-3.5 h-3.5" /> },
+  { id: 'oled', label: 'OLED Dark', icon: <Circle className="w-3.5 h-3.5 fill-current" /> },
 ];
 
 export const AppearanceTab: React.FC<AppearanceTabProps> = ({
@@ -68,7 +69,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
         </p>
       </div>
 
-      {/* Color scheme: Auto / Dark / Light */}
+      {/* Color scheme */}
       <div className="flex flex-col gap-2">
         <label className="text-[10px] text-th-faint font-medium uppercase tracking-wider">
           Color scheme
@@ -98,7 +99,9 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
             ? 'Follows your operating system light/dark setting.'
             : themeMode === 'dark'
               ? 'Always use the dark variant of your theme.'
-              : 'Always use the light variant of your theme.'}
+              : themeMode === 'oled'
+                ? 'Use pure black backgrounds with your selected theme accents.'
+                : 'Always use the light variant of your theme.'}
         </p>
       </div>
 
@@ -319,7 +322,7 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
         </label>
         <div className="grid grid-cols-2 gap-3">
           {THEMES.map((t) => {
-            const preview = themePreview(t, effectiveMode);
+            const preview = themePreview(t, effectiveMode, themeMode === 'oled');
             const active = (theme || 'obsidian') === t.id;
               return (
                 <button

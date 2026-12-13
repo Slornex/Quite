@@ -250,7 +250,8 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     themeMode:
       settings.themeMode === 'auto' ||
       settings.themeMode === 'dark' ||
-      settings.themeMode === 'light'
+      settings.themeMode === 'light' ||
+      settings.themeMode === 'oled'
         ? settings.themeMode
         : 'dark',
     fontFamily: isFontId(settings.fontFamily) ? settings.fontFamily : 'default',
