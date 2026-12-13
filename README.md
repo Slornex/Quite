@@ -56,7 +56,7 @@ This README documents how the app actually works — the architecture, the data 
 - **Branching conversations** — messages form a tree via `parentId`; edit or regenerate any message to fork a new branch while the original is preserved (`src/services/branches.ts`).
 - **Branch map** — an interactive SVG visualization of the whole conversation tree with pan/zoom, keyboard panning, node dragging, full-map search with glowing matches, a minimap, and JSON/Markdown export (`src/components/chat/BranchDiagram.tsx`).
 - **Compression & checkpoints** — long conversations are summarized into checkpoint messages; subsequent requests only send new messages since the last checkpoint (`buildContextForAI` in `src/services/branches.ts`).
-- **10 theme families** — each ships dark and light variants resolved from `auto`/`dark`/`light` mode: Obsidian, Graphite, Aurora, Paper, Breeze, Forest, Snow (`src/services/themes.ts`).
+- **7 theme families with 14 color variants** — Obsidian, Graphite, Aurora, Paper, Breeze, Forest, and Snow each have dark and light palettes; OLED Dark and high-contrast text are also available (`src/services/themes.ts`).
 - **Multiple AI endpoints** — OpenAI-compatible `/chat/completions` endpoints with per-endpoint model lists and API keys (`src/services/ai.ts`).
 - **Streaming** — token-by-token responses through the Electron main process, with a `/__quite_proxy` Vite fallback for browser dev (`src/services/ai.ts`, `electron/ai.ts`, `vite.config.ts`).
 - **Custom system roles, keyboard shortcuts, smooth text caret** — all user-configurable (`src/services/shortcuts.ts`, `src/components/common/TextCaret.tsx`).
@@ -85,11 +85,11 @@ Quite is an Electron app with three layers:
 └─────────────────────────────────────────────────┘
 ```
 
-The renderer runs with Node integration disabled and context isolation enabled. It never touches the filesystem or the network directly for privileged work — everything goes through `window.electronAPI`, which `electron/preload.ts` exposes via `contextBridge`.
+The renderer runs with Node integration disabled and context isolation enabled. Privileged work goes through the narrow `window.electronAPI` bridge exposed by `electron/preload.ts`; the main process checks the trusted app frame before handling IPC.
 
 ### Why the proxy lives in the main process
 
-API keys must not be readable by arbitrary renderer code, and CORS would block direct browser-style requests to most endpoints. `electron/ai.ts` therefore owns all network I/O:
+The main process owns the Electron AI request proxy to handle CORS and enforce provider URL checks. The trusted app renderer receives settings, including decrypted API keys, through the settings bridge so it can construct requests; API calls then pass through `electron/ai.ts`:
 
 - `ai:request` — one-shot POST proxy used for non-streaming calls.
 - `ai:start` / `ai:chunk` / `ai:done` / `ai:error` / `ai:aborted` — a streaming pipeline keyed by request id, with an `AbortController` map so `ai:abort` can cancel in-flight requests.
@@ -108,16 +108,18 @@ The renderer picks a transport in `src/services/ai.ts`: `electronAPI.streamChat`
 
 ## Data & storage
 
-Two files live in Electron's `userData` directory, written atomically (tmp file + rename) by `electron/db.ts`:
+The primary chat data lives in two files in Electron's `userData` directory, written atomically (tmp file + rename) by `electron/db.ts`. Window bounds are stored in `window-state.json`; the update recovery copy sits alongside the `userData` folder:
 
 | File | Contents | Written by |
 | --- | --- | --- |
-| `quite_db.json` | `{ conversations, settings }` — conversations plus legacy settings blob | `db-save` IPC |
-| `settings.json` | Full settings incl. endpoints, models, API keys | `settings-save` IPC |
+| `quite_db.json` | `{ conversations }` — conversations and branches; older files may also contain legacy settings | `db-save` IPC |
+| `settings.json` | Preferences, endpoints, models, and API keys | `settings-save` IPC |
 
 ### API key encryption
 
-`electron/db.ts` encrypts endpoint `apiKey` values with Electron `safeStorage` (OS keychain-backed) and stores them with an `enc:` prefix. `settings-load` decrypts before returning. If `safeStorage` is unavailable the value is stored as-is — encryption is best-effort, not a guarantee. **This encrypts keys only; conversations and other settings are stored in plaintext.**
+`electron/db.ts` encrypts endpoint `apiKey` values with Electron `safeStorage` and stores them with an `enc:` prefix. Existing plaintext keys are migrated when secure storage is available; if it is unavailable, they are removed from disk rather than written in plaintext. New API keys cannot be saved until secure storage is available. **Only API-key values are encrypted; conversations and other settings are local plaintext JSON.**
+
+On app shutdown, Quite keeps a recovery copy of its persisted files beside the Electron `userData` folder. On startup it restores missing or invalid files before loading chats and settings. The installer’s explicit clean-install option also removes this recovery copy.
 
 The renderer side is `src/services/storage.ts`:
 
@@ -205,7 +207,7 @@ This keeps the bundle small and guarantees output matches the theme system.
 
 - **Settings** — `src/components/settings/SettingsModal.tsx` + `tabs/*`: endpoints/providers, compression, appearance, personalization (chat names), system roles, shortcuts, about/updates. Every change flows through `saveSettings()` → `settings-save` IPC.
 - **System roles** — built-in read-only presets plus user clones (`src/types` + settings tabs); `App.tsx` injects the active role's prompt as the system message.
-- **Shortcuts** — `src/services/shortcuts.ts` defines 14 rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
+- **Shortcuts** — `src/services/shortcuts.ts` defines rebindable actions (`SHORTCUT_FIELDS`) and `matchShortcut()` parses `Ctrl+Shift+K`-style chords; `App.tsx` registers one global `keydown` handler that ignores typing contexts.
 - **Caret** — `src/components/common/TextCaret.tsx` is a Neovide-style animated caret that mirrors the real caret position via a hidden mirror div; gated by `settings.smoothCursor` (`html[data-smooth-caret]` in `index.css`).
 
 ## Auto-updates
@@ -213,15 +215,15 @@ This keeps the bundle small and guarantees output matches the theme system.
 `electron/updater.ts` runs a dual-path pipeline:
 
 1. **Packaged app** — `autoUpdater` (electron-updater) checks `latest.yml` on launch (silent, 3.5 s delay) and on demand. `autoDownload = false` so the user confirms; `autoInstallOnAppQuit = true`.
-2. **Fallback** — if the electron-updater check throws *or* emits a suppressed `error` event, `checkGithubFallback()` queries the GitHub Releases API (`src/services/releases.ts`), compares versions with `compareVersions()`, picks the Windows asset via `findWindowsAsset()`, and streams the `.exe` download through a `Transform` counter that emits throttled progress events.
-3. **UI** — `src/components/common/UpdateModal.tsx` + `AboutTab` render checking/available/progress/downloaded states; `updater:install` either calls `quitAndInstall` (auto mode) or opens the downloaded installer and quits (fallback mode).
+2. **Fallback** — if the electron-updater check fails, `checkGithubFallback()` queries GitHub Releases, compares versions, and streams the `.exe` with progress updates. It requires a valid SHA-256 asset digest from GitHub and deletes the download if its hash does not match; without a digest, it opens the release page instead of running the installer.
+3. **UI** — `src/components/update/UpdateModal.tsx` and `AboutTab` show checking, download, and install states. Both install paths back up persisted data before installation.
 
 Dev builds skip `autoUpdater` entirely and use the GitHub fallback directly.
 
 ## Security model
 
-- **Context isolation + no Node integration** in the renderer; all privileged operations go through the preload bridge.
-- **`safeStorage` encryption** for API keys at rest (`enc:` prefix in `settings.json`).
+- **Context isolation + no Node integration** in the renderer; production navigation is limited to the app page and privileged IPC checks its top-level frame.
+- **`safeStorage` encryption** for API keys at rest (`enc:` prefix in `settings.json`); keys are not stored in plaintext when secure storage is unavailable.
 - **No telemetry** — the app only talks to the AI endpoints you configure and (for updates) GitHub.
 - **External links** are forced through `shell.openExternal`; `window.open` is denied in `electron/main.ts`.
 - **Local-first** — conversations never leave the device except as prompt context sent to your chosen endpoint.
@@ -239,7 +241,7 @@ See [docs/security.md](docs/security.md) for the full write-up.
 ### Requirements
 
 - Windows x64 for the packaged app.
-- Node.js `^20.19.0 || >=22.12.0` and npm (Electron 45 embeds Node 24 — `@types/node` tracks that).
+- Node.js 22 and npm are recommended for development (Electron 45 embeds Node 24).
 
 ### Run from source
 
@@ -306,7 +308,7 @@ Quite/
 ## Known limitations
 
 - Prebuilt release installers currently target Windows (x64). On macOS and Linux, run Quite from source with `npm run dev`.
-- API-key encryption depends on `safeStorage` availability; without it keys are stored in plaintext.
+- API keys cannot be saved if OS `safeStorage` is unavailable. Conversation history and ordinary settings are stored as local plaintext JSON.
 - Conversation history is not encrypted at rest.
 
 ## Contributing and support

@@ -1,43 +1,40 @@
 # Features Guide
 
-## Branching Conversations
+Quite is a Windows AI chat app for OpenAI-compatible providers. Conversations are saved locally, and the main features are available from the chat view, sidebar, and Settings.
 
-Unlike linear chat apps, Quite stores messages as a tree (`src/services/branches.ts`):
+## Branching chats
 
-- **Forking:** You can branch from any assistant or user message to explore alternative prompts or follow-ups without losing the original thread.
-- **Branch Diagram:** `src/components/chat/BranchDiagram.tsx` renders an interactive map of all branches in the current conversation so you can jump between paths. Includes pan/zoom, a draggable minimap, full-map search with glowing matches (rebindable `/` shortcut), node dragging, and JSON/Markdown export.
-- **Legacy Migration:** Older linear conversations are automatically upgraded to the branch-tree format on load (`migrateConversation`).
+Editing or regenerating a message creates an alternate branch and keeps the previous response. Use the branch switcher to move between replies, or fork a point in a conversation into a separate chat. The conversation map shows the full message tree and supports pan, zoom, search, node selection, and JSON or Markdown export.
 
-## Multi-Provider & Model Configuration
+## Providers and models
 
-Configured in **Settings → Providers** (`src/components/SettingsModal.tsx`):
+Add a built-in provider preset or configure a custom OpenAI-compatible endpoint, including local services such as Ollama or LM Studio. Each provider can store multiple model IDs and optional display names. Switch models from the selector beside the composer.
 
-- **Provider Presets & Custom Endpoints:** Add any OpenAI-compatible base URL (e.g., OpenAI, OpenRouter, local Ollama/LM Studio, or custom gateways).
-- **Model Management:** Add multiple model IDs per provider with optional display nicknames.
-- **Quick Switcher:** Use `ModelSelector.tsx` (or the model selector shortcut) to switch active models on the fly.
+Requests are sent to the endpoint configured for the selected provider. See [Security & Local Data](./security.md) for what is stored locally and what is sent to the provider.
 
-## System Roles
+## Thinking effort
 
-Configured in **Settings → System Role**:
+The thinking selector beside the model selector offers **Off**, **Low**, **Medium**, and **High**. Effort controls are sent only when supported by the selected provider/model. With thinking off, Quite omits explicit reasoning options and filters recognized thinking tags from the displayed reply; a model may still perform internal reasoning that its API does not expose or let the client control.
 
-- Store multiple reusable system prompts.
-- Mark any role as **Default** to automatically apply it to new conversations.
+## Compression and checkpoints
 
-## Personalization
+Conversation compression summarizes earlier messages into a checkpoint, then sends the summary and newer messages as context. Choose a concise, balanced, detailed, or custom style; manually create checkpoints from the conversation map. Compression settings are in **Settings → Compression**.
 
-Configured in **Settings → Personalization**:
+## Roles and personalization
 
-- **Chat names** — when on, the model generates a short title for new chats from the first message; when off, chats keep the snippet/`New chat` fallback. Persisted as `personalizeChatTitles` in `settings.json`.
+System roles provide reusable instructions for new chats. Built-in roles can be copied and customized, and custom roles can be edited and selected as defaults. **Settings → Personalization** controls model-generated titles and whether completed thinking content is collapsed.
 
-## Window & Navigation
+## Appearance
 
-- **Resizable sidebar** — drag the edge handle to resize (200–480px, persisted); sliding it to the screen edge snap-closes the sidebar and restores the previous width on reopen.
-- **Compact mode** — `Ctrl+L` (rebindable via Settings → Shortcuts) or the chat menu's "Compact mode" snaps the window to minimum width, full height, docked right; activating again restores the previous bounds.
-- **Escape = back** — a shared escape stack (`src/services/escape.ts` + `useEscapeClose`) lets the topmost layer consume Escape first (menus, popovers, map, settings sub-states); with nothing open it returns to the previously viewed chat.
+Choose from seven theme families with dark and light variants, or select **OLED Dark** for black backgrounds. Settings also include automatic theme mode, high-contrast text, bundled fonts, text size, and message width.
 
-## Keyboard Shortcuts
+## Search, navigation, and shortcuts
 
-Configured in **Settings → Shortcuts** (`src/services/shortcuts.ts`):
+- Search chats from the sidebar; search within the conversation map to find nodes.
+- Scroll position and selected conversation state are persisted locally.
+- Rebind shortcuts in **Settings → Shortcuts**. Defaults include `Ctrl+N` for a new chat, `Ctrl+/` for chat search, `Ctrl+.` for compression, and `Ctrl+[` / `Ctrl+]` for next and previous chat.
+- `Escape` closes the topmost open UI layer; `Ctrl+K` toggles compact mode by default.
 
-- All shortcuts are customizable via click-to-record keybindings.
-- Includes a **Reset all** option to restore defaults.
+## Updates
+
+Quite checks for updates on startup and from **Settings → About**. Downloads require user confirmation. If an installer cannot be verified automatically, Quite opens the GitHub release page instead. See [Development & Building](./development.md) for release artifact details.

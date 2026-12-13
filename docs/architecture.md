@@ -5,7 +5,7 @@
 - **Desktop Shell:** Electron (`electron/main.ts`, `electron/preload.ts`)
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
 - **Build Tooling:** Vite, `vite-plugin-electron`, `electron-builder` (Windows NSIS installer + portable `.zip` and `.7z`)
-- **Persistence:** JSON database encrypted at rest via Electron `safeStorage` (with `localStorage` fallback in browser preview)
+- **Persistence:** Local JSON files; API-key values use Electron `safeStorage` encryption. Browser preview uses `localStorage`.
 
 ## Project Structure
 
@@ -17,6 +17,8 @@ Quite/
 ├── docs/                   # Project documentation
 ├── electron/
 │   ├── main.ts             # Main process: window lifecycle, IPC handlers, safeStorage encryption
+│   ├── security.ts         # Trusted app URL and main-frame IPC checks
+│   ├── userDataRecovery.ts # Backup and restore around updates
 │   └── preload.ts          # Context-isolated preload bridge exposing window.electronAPI
 ├── public/                 # Static assets (logo.svg, icon.ico, icon.png)
 ├── scripts/
@@ -47,5 +49,7 @@ Quite/
 
 The renderer process runs with `contextIsolation: true` and `nodeIntegration: false`. All privileged operations go through `electron/preload.ts`:
 
-- `dbLoad` / `dbSave` — Reads and writes the `safeStorage`-encrypted JSON database in Electron's `userData` directory.
+- `dbLoad` / `dbSave` — Reads and writes conversation JSON in Electron's `userData` directory; only API-key values are encrypted.
 - Window controls & app lifecycle events handled in `electron/main.ts`.
+
+The production window only permits navigation to the packaged `dist/index.html`. Privileged IPC handlers reject requests that do not originate from the app's top-level frame.

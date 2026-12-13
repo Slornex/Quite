@@ -1,24 +1,27 @@
-# Security & Local Storage
+# Security & Local Data
 
-## Local Database & API Key Encryption
+## What stays on this device
 
-Quite stores conversation history, settings, and provider configurations locally as JSON (`quite_db.json` in Electron's `userData` directory).
+Quite stores conversation history in `quite_db.json` and preferences and provider configuration in `settings.json`, inside Electron's `userData` folder. Conversation content and ordinary settings are local plaintext JSON; the database as a whole is not encrypted. API keys are encrypted individually with Electron `safeStorage` and marked with an `enc:` prefix.
 
-- **API Key Encryption (Electron):** In the desktop app, `electron/db.ts` encrypts configured endpoint API keys (`db.settings.endpoints[].apiKey`) using Electron's `safeStorage` API (`safeStorage.encryptString` / `safeStorage.decryptString`) backed by the operating system's credential store (prefixed with `enc:`) before writing to disk.
-- **Plaintext Scope:** Conversation history and ordinary application settings are stored as plaintext JSON in `quite_db.json`. `safeStorage` encryption applies **only** to endpoint API-key values, not the entire database.
-- **Browser Preview Fallback:** When running in a browser preview without Electron, `src/services/storage.ts` falls back to `localStorage`.
+If OS secure storage is unavailable, Quite does not persist API keys as plaintext. New keys remain available only in the current app session, and legacy plaintext keys are migrated to encrypted values or removed from disk. A user may need to enter a key again if secure storage was unavailable when it was loaded.
 
-## Electron Process & Navigation Security
+Quite keeps an update recovery copy of its durable files beside the `userData` folder. On startup it restores missing or invalid data before the renderer loads it. The installer’s explicit clean-install option also removes that recovery copy.
 
-- **Context Isolation:** The Electron renderer runs with `nodeIntegration: false` and `contextIsolation: true`, communicating with the main process strictly through the typed preload bridge (`electron/preload.ts` → `preload.cjs`).
-- **External Links:** `electron/main.ts` blocks new Electron windows (`setWindowOpenHandler`) and external in-app navigation (`will-navigate`), routing only `http:` and `https:` URLs to the user's default browser via `shell.openExternal` (also exposed via the `app:open-external` IPC handler).
+## Where requests go
 
-## API Keys
+- Chat prompts and conversation context are sent to the provider endpoint selected for that request. The provider handles those requests under its own policies.
+- Update checks use GitHub Releases. The fallback installer path checks the release asset's GitHub API SHA-256 digest before allowing the installer to run; a missing or mismatched digest prevents automatic installation.
+- Quite does not require an account or sync chats to a Quite cloud service.
 
-- Provider API keys configured in **Settings → Providers** are cached in memory for the active session (`src/services/keyStore.ts`) and persisted with `safeStorage` encryption in `quite_db.json`.
-- Keys are never transmitted anywhere except directly to the configured provider endpoint.
+## Electron security boundaries
 
-## AI Request Proxy
+- The renderer has Node integration disabled and context isolation enabled.
+- The preload exposes a limited `window.electronAPI` bridge rather than the full Electron API.
+- Packaged navigation is restricted to Quite's own `dist/index.html`; external HTTP(S) links open in the system browser.
+- Privileged IPC handlers verify that requests come from Quite's top-level app frame.
+- The main-process AI proxy permits only configured provider origins and path prefixes, and rechecks redirect targets.
 
-- Chat requests are proxied through the main process (`electron/ai.ts`) to bypass CORS on OpenAI-compatible servers. The proxy only forwards to origins (and path prefixes) matching a configured provider endpoint, and re-validates every redirect hop against that allowlist.
-- **Residual risk:** the allowlist is derived from user settings, which the renderer can write via `settingsSave`. A fully compromised renderer could register a new endpoint origin before proxying to it — the same renderer can already read decrypted keys via `settings-load`, so this does not grant it new secrets, only new network reach.
+## Backups and exports
+
+Conversation exports are written only after the user selects a destination in the native save dialog. The update recovery copy is local and is not uploaded. Anyone with access to the operating-system account or its files may be able to read conversation JSON and recovery files, so use operating-system disk and account protections for sensitive data.

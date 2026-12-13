@@ -22,7 +22,7 @@
 | Script | Description |
 | :--- | :--- |
 | `npm run dev` | Starts Vite and Electron in development mode |
-| `npm run build` | Type-checks with `tsc` and builds the renderer & Electron bundles (`dist/`, `dist-electron/`) |
+| `npm run build` | Type-checks the renderer with `tsc` and bundles the renderer and Electron main/preload (`dist/`, `dist-electron/`) |
 | `npm run preview` | Previews the production Vite build |
 | `npm run pack:win` | Builds and packages an unpacked Windows directory in `release/windows/` |
 | `npm run dist:win` | Builds and packages the Windows NSIS installer and portable archives in `release/windows/` |
@@ -45,3 +45,6 @@ Releases are triggered manually via `.github/workflows/release.yml` (`workflow_d
    - Windows NSIS Installer (`.exe`)
    - Portable `.zip` archive
    - Portable `.7z` archive
+   - `latest.yml` and Windows blockmaps for auto-updates
+
+Before publishing, the workflow checks that the tag matches `package.json` and that updater metadata references the matching installer version.
