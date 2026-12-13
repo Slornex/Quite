@@ -5,17 +5,19 @@ import { useDismissable } from '../../hooks/useToasts';
 
 interface ThinkingSelectorProps {
   value: ThinkingLevel;
+  model?: string;
   onChange: (level: ThinkingLevel) => void;
   disabled?: boolean;
 }
 
 const LEVELS: Array<Exclude<ThinkingLevel, 'off'>> = ['low', 'medium', 'high'];
 
-export const ThinkingSelector: React.FC<ThinkingSelectorProps> = ({ value, onChange, disabled }) => {
+export const ThinkingSelector: React.FC<ThinkingSelectorProps> = ({ value, model = '', onChange, disabled }) => {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const rootRef = useDismissable(open, close);
   const enabled = value !== 'off';
+  const inklingModel = /^(thinkingmachines\/)?inkling-2-mini$/i.test(model);
 
   return (
     <div className="relative" ref={rootRef}>
@@ -76,7 +78,9 @@ export const ThinkingSelector: React.FC<ThinkingSelectorProps> = ({ value, onCha
               ))}
             </div>
             <p className="px-2 pt-2 text-[10px] leading-relaxed text-th-faint">
-              Sent as reasoning effort for compatible models.
+              {inklingModel
+                ? 'Off requests the lowest effort and keeps new reasoning out of chat. Inkling’s internal passes remain model-controlled.'
+                : 'Sent as reasoning effort for compatible models.'}
             </p>
           </div>
         </div>

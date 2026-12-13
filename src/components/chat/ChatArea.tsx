@@ -921,6 +921,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             />
             <ThinkingSelector
               value={thinkingLevel}
+              model={model}
               onChange={onThinkingLevelChange || (() => {})}
               disabled={isLoading}
             />

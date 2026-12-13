@@ -45,6 +45,99 @@ function chatCompletionsUrl(baseUrl: string): string {
   return `${base}/chat/completions`;
 }
 
+function isOpenRouterEndpoint(baseUrl: string): boolean {
+  try {
+    return new URL(normalizeBaseUrl(baseUrl)).hostname.toLowerCase() === 'openrouter.ai';
+  } catch {
+    return false;
+  }
+}
+
+function isEndpoint(baseUrl: string, hostname: string): boolean {
+  try {
+    return new URL(normalizeBaseUrl(baseUrl)).hostname.toLowerCase() === hostname;
+  } catch {
+    return false;
+  }
+}
+
+function getReasoningOptions(endpoint: EndpointConfig, model: string, level: ThinkingLevel) {
+  const normalizedModel = model.toLowerCase();
+
+  if (level !== 'off') return { reasoning_effort: level };
+
+  if (isOpenRouterEndpoint(endpoint.baseUrl)) {
+    return { reasoning: { enabled: false } };
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'api.deepseek.com')) {
+    return { thinking: { type: 'disabled' }, reasoning_effort: 'none' };
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'integrate.api.nvidia.com')) {
+    if (/^(thinkingmachines\/)?inkling-2-mini$/i.test(model)) {
+      // NVIDIA accepts `none` as the lowest reasoning-effort hint. Inkling
+      // still performs its model-defined internal three-pass computation.
+      return { reasoning_effort: 'none' };
+    }
+    if (/^(deepseek-ai\/deepseek-v4-pro|nvidia\/nemotron-3-ultra-550b-a55b|mistralai\/mistral-large-4-1t-a52b)$/i.test(model)) {
+      return { reasoning_effort: 'none' };
+    }
+    if (/^(moonshotai\/kimi-k3\.1-pro|z-ai\/glm-5\.3-flash)$/i.test(model)) {
+      // These endpoints don't document an off effort. Leave reasoning
+      // parameters out and allow the regular completion to proceed.
+      return {};
+    }
+    if (/^meta\/llama-3\.3-70b-instruct$/i.test(model)) {
+      return {};
+    }
+    // Unknown/custom NIM models must explicitly accept the disable request;
+    // NIM's HTTP/API error is surfaced with the Thinking Off context below.
+    return { reasoning_effort: 'none' };
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'generativelanguage.googleapis.com')) {
+    if (/^gemini-2\.5-pro(?:-|$)/.test(normalizedModel)) {
+      // Gemini 2.5 Pro cannot disable thinking; keep chat available and avoid
+      // sending an unsupported value that would make the request fail.
+      return {};
+    }
+    if (/^gemini-2\.5-flash(?:-|$)/.test(normalizedModel)) {
+      return { reasoning_effort: 'none' };
+    }
+    // The other Google preset models do not expose a thinking mode.
+    return {};
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'api.openai.com')) {
+    // These preset model families support reasoning_effort=none. Standard
+    // chat models do not have a reasoning mode and need no extra parameter.
+    if (/^(gpt-5(?:-|$)|o[34](?:-|$))/.test(normalizedModel)) {
+      return { reasoning_effort: 'none' };
+    }
+    return {};
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'api.groq.com')) {
+    // The current Groq presets are standard chat models, not reasoning models.
+    if (/^(llama-|mixtral-|gemma)/.test(normalizedModel)) return {};
+  }
+
+  if (isEndpoint(endpoint.baseUrl, 'localhost') || isEndpoint(endpoint.baseUrl, '127.0.0.1')) {
+    // The shipped Ollama presets do not expose a separate reasoning mode.
+    if (/^(llama|mistral|qwen2\.5)/.test(normalizedModel)) return {};
+  }
+
+  // Unknown/custom OpenAI-style APIs may reject provider-specific fields.
+  // Keep normal chat working when there is no known disable setting.
+  return {};
+}
+
+function withThinkingOffContext(error: unknown, endpoint: EndpointConfig, model: string): Error {
+  const detail = error instanceof Error ? error.message : String(error);
+  return new Error(`Could not apply Thinking Off for ${endpoint.name} model ${model}. The provider may not support disabling reasoning. ${detail}`);
+}
+
 function buildHeaders(endpoint: EndpointConfig): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -148,6 +241,69 @@ function extractReasoning(delta: any): string {
     if (text) return text;
   }
   return '';
+}
+
+function stripThinkingTags(content: string): string {
+  return content
+    .replace(/<think(?:ing)?\s*>[\s\S]*?(?:<\/think(?:ing)?\s*>|$)/gi, '')
+    .replace(/<\/(?:think|thinking)\s*>/gi, '');
+}
+
+function createThinkingTagFilter(onText: (text: string) => void) {
+  let pending = '';
+  let insideThinking = false;
+  const openTags = ['<think>', '<thinking>'];
+  const closeTags = ['</think>', '</thinking>'];
+
+  const partialTagSuffixLength = (value: string, tags: string[]) => {
+    const lower = value.toLowerCase();
+    let length = 0;
+    for (const tag of tags) {
+      for (let size = 1; size < tag.length; size += 1) {
+        if (size > length && lower.endsWith(tag.slice(0, size))) length = size;
+      }
+    }
+    return length;
+  };
+
+  const push = (chunk: string) => {
+    pending += chunk;
+    let visible = '';
+    while (pending) {
+      if (insideThinking) {
+        const match = /<\/think(?:ing)?\s*>/i.exec(pending);
+        if (match && match.index !== undefined) {
+          pending = pending.slice(match.index + match[0].length);
+          insideThinking = false;
+          continue;
+        }
+        const keep = partialTagSuffixLength(pending, closeTags);
+        pending = keep ? pending.slice(-keep) : '';
+        break;
+      }
+
+      const match = /<think(?:ing)?\s*>/i.exec(pending);
+      if (match && match.index !== undefined) {
+        visible += pending.slice(0, match.index);
+        pending = pending.slice(match.index + match[0].length);
+        insideThinking = true;
+        continue;
+      }
+      const keep = partialTagSuffixLength(pending, openTags);
+      const emitLength = pending.length - keep;
+      visible += pending.slice(0, emitLength);
+      pending = keep ? pending.slice(-keep) : '';
+      break;
+    }
+    if (visible) onText(visible);
+  };
+
+  const finish = () => {
+    if (!insideThinking && pending) onText(pending);
+    pending = '';
+  };
+
+  return { push, finish };
 }
 
 /** Incremental SSE parser shared by every streaming transport. */
@@ -422,6 +578,9 @@ export async function sendChatMessage({
   signal,
 }: SendMessageOptions): Promise<string> {
   const url = chatCompletionsUrl(endpoint.baseUrl);
+  // Off keeps the normal answer stream but does not persist/display reasoning
+  // returned for this new request. Existing saved message reasoning is intact.
+  const thinkingDelta = thinkingLevel === 'off' ? undefined : onThinkingDelta;
 
   const formattedMessages: { role: string; content: string }[] = [];
 
@@ -440,35 +599,65 @@ export async function sendChatMessage({
   });
 
   const headers = buildHeaders(endpoint);
+  const reasoningOptions = getReasoningOptions(endpoint, model || endpoint.models[0]?.id || '', thinkingLevel);
   const body = JSON.stringify({
     model: model || endpoint.models[0]?.id,
     messages: formattedMessages,
     stream: Boolean(onDelta),
-    ...(thinkingLevel !== 'off' ? { reasoning_effort: thinkingLevel } : {}),
+    ...reasoningOptions,
   });
 
-  if (onDelta) {
-    if (typeof window !== 'undefined' && window.electronAPI?.streamChat) {
-    return streamViaElectron(url, headers, body, onDelta, onThinkingDelta, signal);
-    }
-    if (canUseDevProxy()) {
-      return streamViaDevProxy(url, headers, body, onDelta, onThinkingDelta, signal);
-    }
+  let streamedAnswer = '';
+  const thinkingTagFilter = thinkingLevel === 'off' && onDelta
+    ? createThinkingTagFilter((text) => {
+        streamedAnswer += text;
+        onDelta(text);
+      })
+    : null;
+  const answerDelta = onDelta
+    ? (delta: string) => {
+        if (thinkingTagFilter) thinkingTagFilter.push(delta);
+        else {
+          streamedAnswer += delta;
+          onDelta(delta);
+        }
+      }
+    : undefined;
 
-    const response = await fetch(url, { method: 'POST', headers, body, signal });
-    if (!response.ok) {
-      throw new Error(formatApiError(response.status, await response.text()));
-    }
-    return readSse(response, onDelta, onThinkingDelta);
-  }
-
-  const res = await httpPost(url, headers, body);
-  if (!res.ok) {
-    throw new Error(formatApiError(res.status, res.text || res.error || ''));
-  }
   try {
-    return JSON.parse(res.text)?.choices?.[0]?.message?.content || '';
-  } catch {
-    return '';
+    if (onDelta) {
+      if (typeof window !== 'undefined' && window.electronAPI?.streamChat) {
+        await streamViaElectron(url, headers, body, answerDelta!, thinkingDelta, signal);
+        thinkingTagFilter?.finish();
+        return streamedAnswer;
+      }
+      if (canUseDevProxy()) {
+        await streamViaDevProxy(url, headers, body, answerDelta!, thinkingDelta, signal);
+        thinkingTagFilter?.finish();
+        return streamedAnswer;
+      }
+
+      const response = await fetch(url, { method: 'POST', headers, body, signal });
+      if (!response.ok) {
+        throw new Error(formatApiError(response.status, await response.text()));
+      }
+      await readSse(response, answerDelta!, thinkingDelta);
+      thinkingTagFilter?.finish();
+      return streamedAnswer;
+    }
+
+    const res = await httpPost(url, headers, body);
+    if (!res.ok) {
+      throw new Error(formatApiError(res.status, res.text || res.error || ''));
+    }
+    try {
+      const content = JSON.parse(res.text)?.choices?.[0]?.message?.content || '';
+      return thinkingLevel === 'off' ? stripThinkingTags(content) : content;
+    } catch {
+      return '';
+    }
+  } catch (error) {
+    if (thinkingLevel === 'off') throw withThinkingOffContext(error, endpoint, model || endpoint.models[0]?.id || 'selected model');
+    throw error;
   }
 }
