@@ -165,8 +165,8 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
         {status === 'available' && installerAvailable === false && (
           <p className="text-xs text-th-muted leading-relaxed">
-            This release has no Windows installer attached — the download
-            button will open the GitHub release page in your browser.
+            A verified installer is unavailable for automatic installation.
+            Open the GitHub release page to review available downloads.
           </p>
         )}
 

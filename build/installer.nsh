@@ -89,6 +89,7 @@
       RMDir /r "$LOCALAPPDATA\Quite"
       RMDir /r "$LOCALAPPDATA\quite-updater"
       RMDir /r "$LOCALAPPDATA\Quite-updater"
+      RMDir /r "$APPDATA\Quite.update-recovery"
       ${if} $installMode == "all"
         SetShellVarContext all
       ${endif}

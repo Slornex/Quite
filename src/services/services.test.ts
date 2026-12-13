@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareVersions } from './releases';
+import { compareVersions, matchesSha256, parseGitHubSha256 } from './releases';
 import { normalizeBaseUrl } from './ai';
 import { normalizeSettings, defaultSettings } from './storage';
 
@@ -15,6 +15,26 @@ describe('compareVersions', () => {
     expect(compareVersions('v1.2.2', '1.2.2')).toBe(0);
     expect(compareVersions('1.2', '1.2.0')).toBe(0);
     expect(compareVersions('1.10.0', '1.9.0')).toBeGreaterThan(0);
+  });
+});
+
+describe('GitHub release asset digest verification', () => {
+  const validDigest = 'a'.repeat(64);
+
+  it('accepts only a well-formed SHA-256 asset digest', () => {
+    expect(parseGitHubSha256(`sha256:${validDigest}`)).toBe(validDigest);
+    expect(parseGitHubSha256(`SHA256:${validDigest.toUpperCase()}`)).toBe(validDigest);
+    expect(parseGitHubSha256(null)).toBeNull();
+    expect(parseGitHubSha256('sha1:abcd')).toBeNull();
+    expect(parseGitHubSha256(`sha256:${'a'.repeat(63)}`)).toBeNull();
+  });
+
+  it('matches downloaded bytes only against a valid expected digest', () => {
+    expect(matchesSha256(validDigest, validDigest)).toBe(true);
+    expect(matchesSha256(validDigest.toUpperCase(), validDigest)).toBe(true);
+    expect(matchesSha256('bad', validDigest)).toBe(false);
+    expect(matchesSha256(validDigest, 'bad')).toBe(false);
+    expect(matchesSha256('b'.repeat(64), validDigest)).toBe(false);
   });
 });
 

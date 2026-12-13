@@ -5,11 +5,16 @@ import fs from 'fs';
 import { Readable, Transform } from 'stream';
 import { spawn } from 'child_process';
 import { pipeline } from 'stream/promises';
+import { createHash } from 'crypto';
+import { backupUserDataForUpdate } from './userDataRecovery';
+import { isTrustedIpcEvent } from './security';
 import {
   compareVersions,
   fetchLatestRelease,
   findWindowsAsset,
   GITHUB_RELEASES_PAGE,
+  matchesSha256,
+  parseGitHubSha256,
 } from '../src/services/releases';
 
 const { autoUpdater } = electronUpdater;
@@ -44,6 +49,7 @@ interface UpdaterSessionState {
   releaseUrl?: string;
   installerAvailable?: boolean;
   downloadedFilePath?: string;
+  downloadSha256?: string;
 }
 
 let updaterState: UpdaterSessionState = {
@@ -166,10 +172,11 @@ async function checkGithubFallback(silent: boolean) {
   const exeAsset = findWindowsAsset(release);
   const notes = String(release?.body || 'No release notes provided.');
   const releaseUrl = release?.html_url || GITHUB_RELEASES_PAGE;
-  const installerAvailable = Boolean(exeAsset?.browser_download_url);
+  const expectedSha256 = parseGitHubSha256(exeAsset?.digest) || undefined;
+  const installerAvailable = Boolean(exeAsset?.browser_download_url && expectedSha256);
   // Only expose a direct download URL when an installer asset exists; without
   // one the UI routes the user to the release page instead.
-  const downloadUrl = exeAsset?.browser_download_url;
+  const downloadUrl = installerAvailable ? exeAsset?.browser_download_url : undefined;
 
   updaterState = {
     mode: 'fallback',
@@ -178,6 +185,7 @@ async function checkGithubFallback(silent: boolean) {
     downloadUrl,
     releaseUrl,
     installerAvailable,
+    downloadSha256: expectedSha256,
   };
 
   sendUpdaterEvent({
@@ -234,13 +242,17 @@ async function runUpdateCheck(silent: boolean) {
   }
 }
 
-ipcMain.handle('updater:get-version', () => app.getVersion());
+ipcMain.handle('updater:get-version', (event) =>
+  isTrustedIpcEvent(event) ? app.getVersion() : null
+);
 
-ipcMain.handle('updater:check', async (_event, silent = false) => {
+ipcMain.handle('updater:check', async (event, silent = false) => {
+  if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
   return runUpdateCheck(Boolean(silent));
 });
 
-ipcMain.handle('updater:download', async () => {
+ipcMain.handle('updater:download', async (event) => {
+  if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
   try {
     if (updaterState.mode === 'auto') {
       await autoUpdater.downloadUpdate();
@@ -262,6 +274,19 @@ ipcMain.handle('updater:download', async () => {
         return { ok: true, openedExternal: true };
       }
 
+      if (!updaterState.downloadSha256) {
+        throw new Error('GitHub did not provide a valid SHA-256 digest. Open the release page to download manually.');
+      }
+
+      const installerUrl = new URL(updaterState.downloadUrl);
+      if (
+        installerUrl.protocol !== 'https:' ||
+        installerUrl.hostname !== 'github.com' ||
+        !installerUrl.pathname.startsWith('/slornex/Quite/releases/download/')
+      ) {
+        throw new Error('The update installer URL is not an official Quite GitHub release asset.');
+      }
+
       const res = await fetch(updaterState.downloadUrl);
       if (!res.ok || !res.body) {
         throw new Error(`Failed to download update (${res.status})`);
@@ -278,9 +303,11 @@ ipcMain.handle('updater:download', async () => {
       let transferred = 0;
       let lastTick = Date.now();
       let lastBytes = 0;
+      const installerHash = createHash('sha256');
       const counter = new Transform({
         transform(chunk, _encoding, callback) {
           transferred += (chunk as Buffer).length;
+          installerHash.update(chunk);
           const now = Date.now();
           if (now - lastTick >= 150 || (total > 0 && transferred >= total)) {
             const dt = Math.max((now - lastTick) / 1000, 0.05);
@@ -304,6 +331,12 @@ ipcMain.handle('updater:download', async () => {
         fs.createWriteStream(destPath)
       );
 
+      const downloadedSha256 = installerHash.digest('hex');
+      if (!matchesSha256(downloadedSha256, updaterState.downloadSha256)) {
+        fs.rmSync(destPath, { force: true });
+        throw new Error('The downloaded installer failed its SHA-256 integrity check. It was deleted.');
+      }
+
       updaterState.downloadedFilePath = destPath;
       sendUpdaterEvent({
         type: 'downloaded',
@@ -322,7 +355,15 @@ ipcMain.handle('updater:download', async () => {
   }
 });
 
-ipcMain.handle('updater:install', async () => {
+ipcMain.handle('updater:install', async (event) => {
+  if (!isTrustedIpcEvent(event)) return;
+  const backup = backupUserDataForUpdate();
+  if (!backup.success) {
+    const message = `Update paused because Quite could not protect your saved data: ${backup.error || 'backup failed.'}`;
+    sendUpdaterEvent({ type: 'error', message });
+    return;
+  }
+
   if (updaterState.mode === 'auto') {
     autoUpdater.quitAndInstall(false, true);
     return;

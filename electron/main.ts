@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import './db'; // registers db-load / db-save IPC handlers
 import './ai'; // registers ai:request / ai:start / ai:abort IPC handlers
 import { initUpdater } from './updater';
+import { backupUserDataForUpdate, recoverUserDataAfterUpdate } from './userDataRecovery';
+import { isTrustedAppUrl, isTrustedIpcEvent } from './security';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,21 +121,18 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  // Only allow navigation within the app itself; anything else opens externally.
+  // Only allow the app's own document; never expose the preload bridge on an
+  // arbitrary local file. Web links are opened in the system browser.
   mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isTrustedAppUrl(url)) return;
+    event.preventDefault();
     try {
-      if (DEV_URL) {
-        if (new URL(url).origin === new URL(DEV_URL).origin) return;
-      } else if (new URL(url).protocol === 'file:') {
-        return;
-      }
-      event.preventDefault();
       const parsed = new URL(url);
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
         void shell.openExternal(url);
       }
     } catch {
-      event.preventDefault();
+      // Ignore invalid or unsupported navigation targets.
     }
   });
 
@@ -202,7 +201,8 @@ function createWindow() {
   initUpdater(() => mainWindow);
 }
 
-ipcMain.on('app:set-theme', (_event, payload: { color: string; symbolColor: string; backgroundColor: string; dark?: boolean; followSystem?: boolean }) => {
+ipcMain.on('app:set-theme', (event, payload: { color: string; symbolColor: string; backgroundColor: string; dark?: boolean; followSystem?: boolean }) => {
+  if (!isTrustedIpcEvent(event)) return;
   const win = mainWindow;
   // Sync Chromium's native theme so Windows draws a matching (dark/light)
   // window frame instead of the default light border. 'auto' mode asks the
@@ -236,9 +236,11 @@ interface SaveFilePayload {
 }
 
 ipcMain.handle('app:save-file', async (event, payload: SaveFilePayload) => {
+  if (!isTrustedIpcEvent(event)) return { saved: false, error: 'Untrusted app frame.' };
   const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return { saved: false, error: 'App window is unavailable.' };
   try {
-    const result = await dialog.showSaveDialog(win ?? undefined, {
+    const result = await dialog.showSaveDialog(win, {
       defaultPath: payload.defaultName,
       filters: payload.filters,
     });
@@ -268,6 +270,7 @@ const isCompactBounds = (win: BrowserWindow): boolean => {
 };
 
 ipcMain.handle('window:toggle-compact', (event) => {
+  if (!isTrustedIpcEvent(event)) return false;
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return false;
   try {
@@ -311,6 +314,7 @@ ipcMain.handle('window:toggle-compact', (event) => {
 
 // Always-on-top: pins the window above all normal windows until toggled off.
 ipcMain.handle('window:toggle-always-on-top', (event) => {
+  if (!isTrustedIpcEvent(event)) return false;
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return false;
   try {
@@ -328,6 +332,7 @@ ipcMain.handle('window:toggle-always-on-top', (event) => {
 // modals are open so they don't overlap popup content. Only applies on
 // Windows where titleBarOverlay is used.
 ipcMain.handle('window:set-title-bar-overlay', (event, visible: boolean) => {
+  if (!isTrustedIpcEvent(event)) return;
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return;
   // Only Windows uses titleBarOverlay; macOS/Linux have native controls
@@ -348,7 +353,8 @@ ipcMain.handle('window:set-title-bar-overlay', (event, visible: boolean) => {
   }
 });
 
-ipcMain.handle('app:open-external', async (_event, url: string) => {
+ipcMain.handle('app:open-external', async (event, url: string) => {
+  if (!isTrustedIpcEvent(event)) return;
   try {
     const parsed = new URL(url);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
@@ -372,6 +378,16 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    const recovery = recoverUserDataAfterUpdate();
+    if (!recovery.success) {
+      dialog.showErrorBox(
+        'Quite data recovery failed',
+        `Quite could not restore your saved chats and settings after an update. Your recovery copy was kept at:\n\n${app.getPath('userData')}.update-recovery\n\n${recovery.error || ''}`
+      );
+      app.quit();
+      return;
+    }
+
     createWindow();
 
     app.on('activate', () => {
@@ -381,6 +397,14 @@ if (!gotLock) {
     });
   });
 }
+
+app.on('will-quit', () => {
+  if (!app.isPackaged) return;
+  const backup = backupUserDataForUpdate();
+  if (!backup.success) {
+    console.error('Quite is closing without an update recovery copy:', backup.error);
+  }
+});
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

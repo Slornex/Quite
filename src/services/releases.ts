@@ -13,7 +13,7 @@ export interface GitHubRelease {
   tag_name?: string;
   body?: string | null;
   html_url?: string;
-  assets?: Array<{ name?: string; browser_download_url?: string }>;
+  assets?: Array<{ name?: string; browser_download_url?: string; digest?: string | null }>;
 }
 
 /** Numeric semver-ish compare: returns >0 if a is newer than b. */
@@ -43,8 +43,20 @@ export async function fetchLatestRelease(): Promise<GitHubRelease | null> {
 /** Finds the Windows installer asset in a release, if present. */
 export function findWindowsAsset(
   release: GitHubRelease
-): { name?: string; browser_download_url?: string } | undefined {
+): { name?: string; browser_download_url?: string; digest?: string | null } | undefined {
   return Array.isArray(release.assets)
     ? release.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'))
     : undefined;
+}
+
+/** Normalizes GitHub's release-asset digest and rejects missing/invalid values. */
+export function parseGitHubSha256(digest?: string | null): string | null {
+  const match = /^sha256:([a-f0-9]{64})$/i.exec(digest || '');
+  return match?.[1].toLowerCase() ?? null;
+}
+
+export function matchesSha256(actualHex: string, expectedHex: string): boolean {
+  return /^[a-f0-9]{64}$/i.test(actualHex) &&
+    /^[a-f0-9]{64}$/i.test(expectedHex) &&
+    actualHex.toLowerCase() === expectedHex.toLowerCase();
 }

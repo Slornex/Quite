@@ -57,6 +57,7 @@
     "nsis": {
       "oneClick": false,
       "perMachine": true,
+      "deleteAppDataOnUninstall": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,

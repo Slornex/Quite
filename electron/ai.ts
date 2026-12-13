@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { isTrustedIpcEvent } from './security';
 
 // --- AI request proxy ------------------------------------------------------
 // The renderer is subject to CORS, and many local OpenAI-compatible servers
@@ -151,7 +152,10 @@ async function fetchAllowedAiUrl(
 
 const activeAiRequests = new Map<string, AbortController>();
 
-ipcMain.handle('ai:request', async (_event, payload: AiProxyPayload) => {
+ipcMain.handle('ai:request', async (event, payload: AiProxyPayload) => {
+  if (!isTrustedIpcEvent(event)) {
+    return { ok: false, status: 0, text: '', error: 'Untrusted app frame.' };
+  }
   try {
     const result = await fetchAllowedAiUrl(
       payload.url,
@@ -175,6 +179,7 @@ ipcMain.handle('ai:request', async (_event, payload: AiProxyPayload) => {
 });
 
 ipcMain.on('ai:start', async (event, payload: AiProxyPayload) => {
+  if (!isTrustedIpcEvent(event)) return;
   const id = payload.id || `ai-${Date.now()}`;
   const controller = new AbortController();
   activeAiRequests.set(id, controller);
@@ -233,7 +238,8 @@ ipcMain.on('ai:start', async (event, payload: AiProxyPayload) => {
   }
 });
 
-ipcMain.on('ai:abort', (_event, id: string) => {
+ipcMain.on('ai:abort', (event, id: string) => {
+  if (!isTrustedIpcEvent(event)) return;
   activeAiRequests.get(id)?.abort();
   activeAiRequests.delete(id);
 });
