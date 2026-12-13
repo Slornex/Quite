@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Conversation,
   AppSettings,
   ChatMessage,
   EndpointConfig,
   ModelGroup,
+  ThinkingLevel,
 } from '../types';
 import {
   loadDatabase,
@@ -35,9 +36,14 @@ import { useToasts } from './useToasts';
  * Providers can emit dozens of chunks per second; re-rendering the app for
  * every chunk makes the text appear in jittery bursts.
  */
-function createTextFlusher(apply: (text: string) => void) {
+interface AssistantStreamText {
+  content: string;
+  thinking: string;
+}
+
+function createTextFlusher(apply: (text: AssistantStreamText) => void) {
   let frame: number | null = null;
-  let latest = '';
+  let latest: AssistantStreamText = { content: '', thinking: '' };
   let dirty = false;
 
   const flush = () => {
@@ -48,7 +54,7 @@ function createTextFlusher(apply: (text: string) => void) {
   };
 
   return {
-    push(text: string) {
+    push(text: AssistantStreamText) {
       latest = text;
       dirty = true;
       if (frame === null) frame = requestAnimationFrame(flush);
@@ -103,6 +109,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const [isReady, setIsReady] = useState<boolean>(false);
   const isReadyRef = useRef(false);
   const [preferredModel, setPreferredModel] = useState<string | null>(null);
+  const [preferredThinkingLevel, setPreferredThinkingLevel] = useState<ThinkingLevel>('off');
   const [preferredSystemRoleId, setPreferredSystemRoleId] = useState<string | null | undefined>(undefined);
 
   // Initial database load
@@ -185,12 +192,70 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     };
   }, [persistState]);
 
+  const pendingScrollPositionRef = useRef<{ id: string; scrollTop: number; followBottom: boolean } | null>(null);
+  const scrollPositionTimerRef = useRef<number | null>(null);
+  const flushScrollPosition = useCallback((updateState = true) => {
+    const pending = pendingScrollPositionRef.current;
+    pendingScrollPositionRef.current = null;
+    if (scrollPositionTimerRef.current !== null) {
+      window.clearTimeout(scrollPositionTimerRef.current);
+      scrollPositionTimerRef.current = null;
+    }
+    if (!pending) return;
+    if (updateState) {
+      const next = conversationsRef.current.map((conversation) =>
+        conversation.id === pending.id
+          ? { ...conversation, scrollTop: pending.scrollTop, scrollFollowBottom: pending.followBottom }
+          : conversation
+      );
+      conversationsRef.current = next;
+      setConversations(next);
+    }
+    persistState(conversationsRef.current, settingsRef.current);
+  }, [persistState]);
+
+  const handleSaveScrollPosition = useCallback((id: string, scrollTop: number, followBottom: boolean) => {
+    const value = Math.max(0, scrollTop);
+    let changed = false;
+    const next = conversationsRef.current.map((conversation) => {
+      if (
+        conversation.id !== id ||
+        (Math.abs((conversation.scrollTop ?? 0) - value) <= 1 && conversation.scrollFollowBottom === followBottom)
+      ) {
+        return conversation;
+      }
+      changed = true;
+      return { ...conversation, scrollTop: value, scrollFollowBottom: followBottom };
+    });
+    if (changed) {
+      conversationsRef.current = next;
+      setConversations(next);
+    }
+    pendingScrollPositionRef.current = { id, scrollTop: value, followBottom };
+    if (scrollPositionTimerRef.current !== null) {
+      window.clearTimeout(scrollPositionTimerRef.current);
+    }
+    scrollPositionTimerRef.current = window.setTimeout(() => flushScrollPosition(false), 250);
+  }, [flushScrollPosition]);
+
+  useEffect(() => {
+    const flushOnPageHide = () => flushScrollPosition(false);
+    window.addEventListener('pagehide', flushOnPageHide);
+    return () => {
+      window.removeEventListener('pagehide', flushOnPageHide);
+      flushScrollPosition(false);
+    };
+  }, [flushScrollPosition]);
+
   const activeConversation = conversations.find((c) => c.id === activeId);
 
   // Everything the user can see: the path from the root to the active leaf.
-  const activePath = activeConversation
-    ? getActivePath(activeConversation.messages, activeConversation.activeLeafId)
-    : [];
+  const activePath = useMemo(
+    () => activeConversation
+      ? getActivePath(activeConversation.messages, activeConversation.activeLeafId)
+      : [],
+    [activeConversation?.messages, activeConversation?.activeLeafId]
+  );
 
   const activeEndpoint =
     settings.endpoints.find((e) => e.id === settings.activeEndpointId) ||
@@ -315,7 +380,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const commitAssistantReply = (
     convId: string,
     nodeId: string,
-    content: string
+    content: string,
+    thinkingContent = ''
   ): Conversation[] => {
     const next = conversationsRef.current.map((c) => {
       if (c.id !== convId) return c;
@@ -323,7 +389,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         ...c,
         updatedAt: Date.now(),
         messages: c.messages.map((m) =>
-          m.id === nodeId ? { ...m, content } : m
+          m.id === nodeId
+            ? { ...m, content, thinkingContent: thinkingContent || undefined }
+            : m
         ),
       };
     });
@@ -398,7 +466,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     setConversations((prev) => {
       const next = prev.map((c) =>
         c.id === activeId
-          ? { ...c, systemPrompt: prompt, updatedAt: Date.now() }
+          ? { ...c, systemPrompt: prompt, systemRoleId: roleId, updatedAt: Date.now() }
           : c
       );
       persistState(next, settingsRef.current);
@@ -423,6 +491,19 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     persistState(nextConvs, nextSettings);
   };
 
+  const handleSelectThinkingLevel = (level: ThinkingLevel) => {
+    setPreferredThinkingLevel(level);
+    if (!activeId) return;
+    setConversations((prev) => {
+      const next = prev.map((conversation) =>
+        conversation.id === activeId ? { ...conversation, thinkingLevel: level } : conversation
+      );
+      conversationsRef.current = next;
+      persistState(next, settingsRef.current);
+      return next;
+    });
+  };
+
   const handleNewChat = useCallback(() => {
     // Already sitting in a blank chat: focus the composer instead of stacking
     // another empty conversation on top of it.
@@ -440,6 +521,18 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       updatedAt: Date.now(),
       endpointId: settings.activeEndpointId,
       model: preferredModel || activeEndpoint?.models[0]?.id,
+      thinkingLevel: preferredThinkingLevel,
+      systemRoleId: preferredSystemRoleId !== undefined
+        ? preferredSystemRoleId
+        : (settings.defaultSystemRoleId ?? null),
+      systemPrompt: (() => {
+        const roleId = preferredSystemRoleId !== undefined
+          ? preferredSystemRoleId
+          : (settings.defaultSystemRoleId ?? null);
+        return roleId === null
+          ? ''
+          : (settings.systemRoles?.find((role) => role.id === roleId)?.prompt ?? '');
+      })(),
       messages: [],
     };
     const updated = [newConv, ...conversations];
@@ -452,6 +545,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     conversations,
     settings,
     preferredModel,
+    preferredThinkingLevel,
+    preferredSystemRoleId,
     activeEndpoint,
     persistState,
   ]);
@@ -561,7 +656,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         updatedAt: Date.now(),
         endpointId: endpoint.id,
         model: preferredModel || endpoint.models[0]?.id,
+        thinkingLevel: preferredThinkingLevel,
         systemPrompt: initialSystemPrompt,
+        systemRoleId: preferredSystemRoleId ?? settings.defaultSystemRoleId ?? null,
         messages: [],
       };
       currentConvs = [newConv, ...currentConvs];
@@ -620,15 +717,11 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     persistState(updatedConvs, settingsRef.current);
     setInput('');
     setIsLoading(true);
-    // Let ChatArea anchor the viewport on the sent message instead of the
-    // streaming bottom so the new prompt stays in focus.
-    window.dispatchEvent(
-      new CustomEvent('quite:focus-message', { detail: userMessage.id })
-    );
-
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
 
+    let accumulatedContent = '';
+    let accumulatedThinking = '';
     const flusher = createTextFlusher((text) => {
       setConversations((prev) => {
         const next = prev.map((c) => {
@@ -636,7 +729,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
           return {
             ...c,
             messages: c.messages.map((m) =>
-              m.id === assistantPlaceholderId ? { ...m, content: text } : m
+              m.id === assistantPlaceholderId
+                ? { ...m, content: text.content, thinkingContent: text.thinking || undefined }
+                : m
             ),
           };
         });
@@ -647,17 +742,21 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       });
     });
 
-    let accumulatedContent = '';
     try {
       const reply = await sendChatMessage({
         endpoint,
         model: modelForEndpoint(targetConv, endpoint),
         systemPrompt: targetConv.systemPrompt ?? defaultSystemPrompt,
+        thinkingLevel: targetConv.thinkingLevel ?? 'off',
         messages: buildContextForAI(updatedMessages),
         signal: abortController.signal,
         onDelta: (delta) => {
           accumulatedContent += delta;
-          flusher.push(accumulatedContent);
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
+        },
+        onThinkingDelta: (delta) => {
+          accumulatedThinking += delta;
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
         },
       });
 
@@ -666,7 +765,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       const next = commitAssistantReply(
         targetConv.id,
         assistantPlaceholderId,
-        reply || accumulatedContent
+        reply || accumulatedContent,
+        accumulatedThinking
       );
 
       const compCfg = settingsRef.current.compression;
@@ -698,7 +798,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         commitAssistantReply(
           targetConv.id,
           assistantPlaceholderId,
-          accumulatedContent
+          accumulatedContent,
+          accumulatedThinking
         );
       } else {
         console.error('Chat error:', err);
@@ -761,6 +862,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
     let accumulatedContent = '';
+    let accumulatedThinking = '';
 
     const flusher = createTextFlusher((text) => {
       setConversations((prev) => {
@@ -771,7 +873,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
                 ...c,
                 updatedAt: Date.now(),
                 messages: c.messages.map((m) =>
-                  m.id === replyId ? { ...m, content: text } : m
+                  m.id === replyId
+                    ? { ...m, content: text.content, thinkingContent: text.thinking || undefined }
+                    : m
                 ),
               }
         );
@@ -786,20 +890,25 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         endpoint,
         model: modelForEndpoint(conv, endpoint),
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        thinkingLevel: conv.thinkingLevel ?? 'off',
         messages: buildContextForAI(contextMessages),
         signal: abortController.signal,
         onDelta: (delta) => {
           accumulatedContent += delta;
-          flusher.push(accumulatedContent);
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
+        },
+        onThinkingDelta: (delta) => {
+          accumulatedThinking += delta;
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
         },
       });
 
       flusher.flush();
-      commitAssistantReply(conv.id, replyId, reply || accumulatedContent);
+      commitAssistantReply(conv.id, replyId, reply || accumulatedContent, accumulatedThinking);
     } catch (err: any) {
       flusher.cancel();
       if (err?.name === 'AbortError') {
-        commitAssistantReply(conv.id, replyId, accumulatedContent);
+        commitAssistantReply(conv.id, replyId, accumulatedContent, accumulatedThinking);
       } else {
         setErrorMessage(err.message || 'Failed to regenerate response.');
         dropAssistantNode(conv.id, replyId);
@@ -878,13 +987,10 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     persistState(convsWithEdit, settingsRef.current);
     setIsLoading(true);
     setErrorMessage(null);
-    window.dispatchEvent(
-      new CustomEvent('quite:focus-message', { detail: newUser.id })
-    );
-
     const abortController = new AbortController();
     streamAbortRef.current = abortController;
     let accumulatedContent = '';
+    let accumulatedThinking = '';
 
     const flusher = createTextFlusher((streamText) => {
       setConversations((prev) => {
@@ -894,7 +1000,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
             : {
                 ...c,
                 messages: c.messages.map((m) =>
-                  m.id === newAssistant.id ? { ...m, content: streamText } : m
+                  m.id === newAssistant.id
+                    ? { ...m, content: streamText.content, thinkingContent: streamText.thinking || undefined }
+                    : m
                 ),
               }
         );
@@ -909,21 +1017,26 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         endpoint,
         model: modelForEndpoint(conv, endpoint),
         systemPrompt: conv.systemPrompt ?? defaultSystemPrompt,
+        thinkingLevel: conv.thinkingLevel ?? 'off',
         messages: buildContextForAI([...contextBefore, newUser]),
         signal: abortController.signal,
         onDelta: (delta) => {
           accumulatedContent += delta;
-          flusher.push(accumulatedContent);
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
+        },
+        onThinkingDelta: (delta) => {
+          accumulatedThinking += delta;
+          flusher.push({ content: accumulatedContent, thinking: accumulatedThinking });
         },
       });
 
       flusher.flush();
-      commitAssistantReply(conv.id, newAssistant.id, reply || accumulatedContent);
+      commitAssistantReply(conv.id, newAssistant.id, reply || accumulatedContent, accumulatedThinking);
     } catch (err: any) {
       flusher.cancel();
       if (err?.name === 'AbortError') {
         // Keep the edited user message and whatever partial reply streamed in.
-        commitAssistantReply(conv.id, newAssistant.id, accumulatedContent);
+        commitAssistantReply(conv.id, newAssistant.id, accumulatedContent, accumulatedThinking);
       } else {
         setErrorMessage(err.message || 'Failed to regenerate response.');
         // Roll back both new nodes so the edited message stays the branch tip.
@@ -1135,6 +1248,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         ? preferredSystemRoleId
         : (settings.defaultSystemRoleId ?? null);
     }
+    if (activeConversation.systemRoleId !== undefined) {
+      return activeConversation.systemRoleId;
+    }
     if (activeConversation.systemPrompt === undefined) {
       return settings.defaultSystemRoleId ?? null;
     }
@@ -1143,6 +1259,10 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     const match = (settings.systemRoles ?? []).find((r) => r.prompt === prompt);
     return match?.id ?? null;
   })();
+
+  const activeThinkingLevel = activeConversation
+    ? activeConversation.thinkingLevel ?? 'off'
+    : preferredThinkingLevel;
 
   return {
     // State
@@ -1163,6 +1283,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     activeConversation,
     activePath,
     activeModel,
+    activeThinkingLevel,
     modelGroups,
     activeSystemRoleId,
     // Toasts
@@ -1181,6 +1302,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     handleAbortStream,
     handleSelectSystemRole,
     handleSelectModel,
+    handleSelectThinkingLevel,
+    handleSaveScrollPosition,
     handleNewChat,
     handleDeleteConversation,
     handleRenameConversation,

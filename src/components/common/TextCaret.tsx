@@ -122,6 +122,7 @@ function caretHeight(style: CSSStyleDeclaration): number {
 function isCaretEditable(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
   if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement))
     return false;
+  if (el.hasAttribute('data-native-caret')) return false;
   if (el instanceof HTMLInputElement) {
     const t = el.type;
     if (

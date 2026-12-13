@@ -189,6 +189,7 @@ QUALITY BAR
   textSizeScale: DEFAULT_TEXT_SIZE_SCALE,
   messageWidthScale: DEFAULT_MESSAGE_WIDTH_SCALE,
   personalizeChatTitles: true,
+  collapseThinking: true,
 };
 
 const initialDb: DatabaseSchema = {
@@ -260,6 +261,7 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     textSizeScale: settings.textSizeScale ?? 1.1,
     messageWidthScale: Math.min(Math.max(settings.messageWidthScale ?? 1.0, 0.7), 1.0),
     personalizeChatTitles: settings.personalizeChatTitles ?? true,
+    collapseThinking: settings.collapseThinking ?? true,
   };
 }
 

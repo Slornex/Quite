@@ -62,6 +62,7 @@ export default function App() {
     activeConversation,
     activePath,
     activeModel,
+    activeThinkingLevel,
     modelGroups,
     activeSystemRoleId,
     toasts,
@@ -74,6 +75,8 @@ export default function App() {
     handleAbortStream,
     handleSelectSystemRole,
     handleSelectModel,
+    handleSelectThinkingLevel,
+    handleSaveScrollPosition,
     handleNewChat,
     handleDeleteConversation,
     handleRenameConversation,
@@ -530,6 +533,9 @@ export default function App() {
           onForkBranch={handleForkToNewChat}
           conversationTitle={activeConversation?.title}
           conversationId={activeId}
+          savedScrollTop={activeConversation?.scrollTop}
+          savedScrollFollowBottom={activeConversation?.scrollFollowBottom}
+          onSaveScrollPosition={handleSaveScrollPosition}
           input={input}
           onInputChange={setInput}
           onSend={handleSendMessage}
@@ -542,6 +548,9 @@ export default function App() {
           onEditUserMessage={handleEditUserMessage}
           groups={modelGroups}
           model={activeModel}
+          thinkingLevel={activeThinkingLevel}
+          onThinkingLevelChange={handleSelectThinkingLevel}
+          collapseThinking={settings.collapseThinking ?? true}
           onSelectModel={handleSelectModel}
           modelMenuOpen={modelMenuOpen}
           onModelMenuOpenChange={setModelMenuOpen}

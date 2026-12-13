@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { Modal } from '../common/Modal';
 import { defaultSettings, saveConversations, saveSettings } from '../../services/storage';
 
 interface ClearDataDialogProps {
@@ -30,14 +31,11 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
-      onClick={onClose}
+    <Modal
+      onClose={onClose}
+      zIndex={80}
+      panelClassName="w-[400px] max-w-[90vw] p-5 border-red-900/50!"
     >
-      <div
-        className="bg-th-panel border border-red-900/50 w-[400px] max-w-[90vw] rounded-2xl p-5 shadow-2xl text-left animate-in fade-in zoom-in-95 duration-200"
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center gap-2.5 mb-2 text-red-400">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <h3 className="text-sm font-semibold text-th-text">Clear All App Data?</h3>
@@ -74,7 +72,6 @@ export const ClearDataDialog: React.FC<ClearDataDialogProps> = ({ onClose }) => 
             Confirm
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 };

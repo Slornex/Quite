@@ -1,7 +1,8 @@
-import React, { useCallback, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { ChevronDown, ShieldOff, Shield } from 'lucide-react';
 import { SystemRole } from '../../types';
 import { useDismissable } from '../../hooks/useToasts';
+import { useListNavigation } from '../../hooks/useListNavigation';
 
 interface SystemRoleSelectorProps {
   roles: SystemRole[];
@@ -20,7 +21,6 @@ export const SystemRoleSelector: React.FC<SystemRoleSelectorProps> = ({
   open,
   onOpenChange,
 }) => {
-  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const listRef = useRef<HTMLDivElement>(null);
   const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
   const rootRef = useDismissable(open, handleClose);
@@ -35,53 +35,21 @@ export const SystemRoleSelector: React.FC<SystemRoleSelectorProps> = ({
     ...roles.map((r) => ({ id: r.id, name: r.name, isDefault: r.isDefault })),
   ];
 
-  // Reset highlight when dropdown opens
-  useEffect(() => {
-    setHighlightedIndex(-1);
-  }, [open]);
-
-  // Scroll highlighted item into view
-  useEffect(() => {
-    if (highlightedIndex >= 0 && listRef.current) {
-      const items = listRef.current.querySelectorAll('[data-role-item]');
-      const item = items[highlightedIndex] as HTMLElement;
-      if (item) {
-        item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
-    }
-  }, [highlightedIndex]);
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (flatItems.length === 0) return;
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? 1 : -1;
-    setHighlightedIndex((prev) => {
-      const next = prev + delta;
-      if (next < 0) return 0;
-      if (next >= flatItems.length) return flatItems.length - 1;
-      return next;
-    });
+  const pickRole = (index: number) => {
+    const item = flatItems[index];
+    if (!item) return;
+    onSelect(item.id);
+    onOpenChange(false);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const delta = e.key === 'ArrowDown' ? 1 : -1;
-      setHighlightedIndex((prev) => {
-        const next = prev + delta;
-        if (next < 0) return 0;
-        if (next >= flatItems.length) return flatItems.length - 1;
-        return next;
-      });
-    } else if (e.key === 'Enter' && highlightedIndex >= 0 && highlightedIndex < flatItems.length) {
-      e.preventDefault();
-      const item = flatItems[highlightedIndex];
-      onSelect(item.id);
-      onOpenChange(false);
-    } else if (e.key === 'Escape') {
-      onOpenChange(false);
-    }
-  };
+  const { highlightedIndex, handleWheel, handleKeyDown } = useListNavigation({
+    count: flatItems.length,
+    listRef,
+    itemAttr: '[data-role-item]',
+    resetDeps: [open],
+    onPick: pickRole,
+    onClose: handleClose,
+  });
 
   return (
     <div className="relative" ref={rootRef}>

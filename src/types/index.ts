@@ -3,6 +3,8 @@ export interface ModelConfig {
   nickname?: string;
 }
 
+export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high';
+
 export interface EndpointConfig {
   id: string;
   name: string;
@@ -15,6 +17,8 @@ export interface ChatMessage {
   id: string;
   role: 'system' | 'user' | 'assistant';
   content: string;
+  /** Provider-supplied reasoning stream, separate from the user-facing answer. */
+  thinkingContent?: string;
   timestamp: number;
   /** Id of the message this one replies to. `null` = conversation root. */
   parentId?: string | null;
@@ -35,8 +39,16 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   systemPrompt?: string;
+  /** Selected system role identity, kept separately from its prompt text. */
+  systemRoleId?: string | null;
   endpointId?: string;
   model?: string;
+  /** Last reading position in the chat scroll container. */
+  scrollTop?: number;
+  /** Whether this conversation follows newly arriving content. */
+  scrollFollowBottom?: boolean;
+  /** Per-chat provider reasoning effort. */
+  thinkingLevel?: ThinkingLevel;
   /** Flat list of every message node across all branches. */
   messages: ChatMessage[];
   /** Tip of the currently visible path. */
@@ -141,6 +153,8 @@ export interface AppSettings {
   messageWidthScale?: number;
   /** Use the model to generate personalized titles for new chats. */
   personalizeChatTitles?: boolean;
+  /** Collapse tagged model reasoning blocks by default. */
+  collapseThinking?: boolean;
 }
 
 export interface DatabaseSchema {

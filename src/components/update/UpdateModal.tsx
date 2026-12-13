@@ -24,6 +24,10 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
 }
 
+// Shared styling for the footer's dismissive/secondary actions.
+const secondaryBtnClass =
+  'px-3.5 py-1.5 text-xs rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer';
+
 interface UpdateModalProps {
   isOpen: boolean;
   currentVersion: string;
@@ -185,7 +189,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-xs rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className={secondaryBtnClass}
             >
               Later
             </button>
@@ -213,7 +217,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 text-xs rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+            className={secondaryBtnClass}
           >
             Download in Background
           </button>
@@ -224,7 +228,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-xs rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className={secondaryBtnClass}
             >
               Install on Quit
             </button>
@@ -244,7 +248,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3.5 py-1.5 text-xs rounded-lg border border-th-border text-th-text-2 hover:text-th-text hover:bg-th-surface transition-colors cursor-pointer"
+              className={secondaryBtnClass}
             >
               Close
             </button>

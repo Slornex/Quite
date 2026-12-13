@@ -42,6 +42,7 @@ export interface MessageRowProps {
   isCopied: boolean;
   textSizeScale: number;
   messageWidthScale: number;
+  collapseThinking?: boolean;
   onEditTextChange: (value: string) => void;
   onStartEdit: (m: ChatMessage) => void;
   onCancelEdit: () => void;
@@ -70,6 +71,7 @@ export const MessageRow = React.memo(function MessageRow({
   isCopied,
   textSizeScale,
   messageWidthScale,
+  collapseThinking = true,
   onEditTextChange,
   onStartEdit,
   onCancelEdit,
@@ -88,7 +90,7 @@ export const MessageRow = React.memo(function MessageRow({
   return (
     <>
       {isCompressed && (
-        <div className="message-enter flex items-center gap-3 w-full my-3">
+        <div className="flex items-center gap-3 w-full my-3">
           <div className="flex-1 h-px bg-amber-500/30" />
           <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-amber-400/90 px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/25 shrink-0">
             <Shrink className="w-3 h-3" />
@@ -99,7 +101,7 @@ export const MessageRow = React.memo(function MessageRow({
       )}
       <div
         data-message-id={m.id}
-        className={`message-enter group flex gap-4 items-start w-full min-w-0 ${
+        className={`group flex gap-4 items-start w-full min-w-0 ${
           isUser ? 'justify-end' : 'justify-start'
         }`}
         onContextMenu={(e) => {
@@ -111,9 +113,10 @@ export const MessageRow = React.memo(function MessageRow({
         <div
           className={`relative flex flex-col items-start min-w-0 max-w-full ${isUser ? '' : 'w-full'}`}
           style={{
-            maxWidth: isEditing 
-              ? '90%' 
-              : `${Math.min(messageWidthScale, 1) * 100}%`
+            width: isEditing ? '100%' : undefined,
+            maxWidth: isEditing
+              ? '90%'
+              : `${Math.min(messageWidthScale, 1) * 100}%`,
           }}
         >
           {m.isCheckpoint && !isCompressed && (
@@ -123,8 +126,9 @@ export const MessageRow = React.memo(function MessageRow({
             </div>
           )}
           {isEditing ? (
-            <div className="edit-pop-in w-fit max-w-full rounded-2xl px-4 py-3 bg-th-surface border border-th-border-strong">
+            <div className="edit-pop-in w-full max-w-full rounded-2xl px-4 py-3 bg-th-surface border border-th-border-strong">
               <textarea
+                data-native-caret="true"
                 value={editText}
                 onChange={(e) => onEditTextChange(e.target.value)}
                 onKeyDown={(e) => {
@@ -136,7 +140,7 @@ export const MessageRow = React.memo(function MessageRow({
                 }}
                 rows={3}
                 autoFocus
-                className="w-auto min-w-0 max-w-full bg-transparent text-th-text text-sm resize-none focus:outline-none [field-sizing:content]"
+                className="w-full min-w-0 min-h-[4.5rem] max-h-64 overflow-y-auto bg-transparent text-th-text text-sm leading-relaxed resize-none focus:outline-none"
               />
               <div className="flex justify-end gap-2 mt-2">
                 <button
@@ -168,7 +172,7 @@ export const MessageRow = React.memo(function MessageRow({
                   : undefined
               }
               title={isUser ? 'Click to edit' : undefined}
-              className={`cv-bubble selectable-text whitespace-pre-wrap break-words max-w-full transition-all duration-150 ${
+              className={`selectable-text whitespace-pre-wrap break-words max-w-full transition-all duration-150 ${
                 isUser
                   ? 'bg-th-user text-th-user-text rounded-3xl px-4 py-2.5 pr-5 leading-relaxed shadow-sm cursor-pointer hover:brightness-110'
                   : isCompressed
@@ -186,6 +190,8 @@ export const MessageRow = React.memo(function MessageRow({
                   content={m.content}
                   className="break-words"
                   streaming={isStreaming}
+                  collapseThinking={collapseThinking}
+                  thinkingContent={m.thinkingContent}
                 />
               )}
             </div>
@@ -194,7 +200,7 @@ export const MessageRow = React.memo(function MessageRow({
           {/* Hover actions */}
           {!isEditing && m.content && (
             <div
-              className={`absolute top-full mt-1.5 flex items-center gap-0.5 opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 ease-out ${isUser ? 'right-1' : 'left-1'}`}
+              className={`absolute top-full mt-1.5 flex items-center gap-0.5 opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200 ease-out ${isUser ? 'right-1' : 'left-1'}`}
             >
               {canSwap && (
                 <div className="flex items-center gap-0.5 mr-1 pr-1.5 border-r border-th-border">

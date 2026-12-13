@@ -176,7 +176,7 @@
 /* Smooth (Neovide-style) text caret: hide the native caret while the
    interpolated jelly caret overlay is enabled. */
 html[data-smooth-caret='on'] input:focus,
-html[data-smooth-caret='on'] textarea:focus {
+html[data-smooth-caret='on'] textarea:focus:not([data-native-caret]) {
   caret-color: transparent;
 }
 
@@ -347,20 +347,10 @@ textarea,
   animation: message-enter 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Let the browser skip layout/paint for off-screen message bubbles in long
-   chats. Applied to the bubble (not the row) so the hover action bar — a
-   sibling that overflows below the row — is never clipped by paint
-   containment. contain-intrinsic-size keeps the scrollbar stable. */
-.cv-bubble {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 120px;
-}
-
-/* While switching conversations the true scroll height is needed, so
-   content-visibility skipping is disabled until the jump to the bottom
-   has been measured with real bubble sizes. */
-.chat-settling .cv-bubble {
-  content-visibility: visible;
+/* The message list uses measured virtual rows. Disable browser scroll
+   anchoring so it does not fight the virtualizer's own height compensation. */
+.chat-virtual-scroll {
+  overflow-anchor: none;
 }
 
 /* Slow orbit loader shown while a conversation is being opened. Only the

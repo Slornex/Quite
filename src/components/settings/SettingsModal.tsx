@@ -786,6 +786,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onPersonalizeChatTitlesChange={(enabled) =>
                   commitForm((prev) => ({ ...prev, personalizeChatTitles: enabled }))
                 }
+                collapseThinking={formData.collapseThinking ?? true}
+                onCollapseThinkingChange={(enabled) =>
+                  commitForm((prev) => ({ ...prev, collapseThinking: enabled }))
+                }
               />
             )}
 

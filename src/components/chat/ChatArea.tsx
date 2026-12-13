@@ -1,5 +1,4 @@
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback, lazy, Suspense } from 'react';
-import { flushSync } from 'react-dom';
 import {
   ArrowUp,
   ArrowDown,
@@ -20,14 +19,16 @@ import {
   Type,
   Minimize,
 } from 'lucide-react';
-import { ChatMessage, ModelGroup, SystemRole } from '../../types';
+import { ChatMessage, ModelGroup, SystemRole, ThinkingLevel } from '../../types';
 import { isCompressionCheckpoint, buildContextForAI, estimateTokens } from '../../services/branches';
 import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../services/storage';
 import { MessageRow } from './MessageRow';
 import { useVirtualRows } from './useVirtualRows';
+import { useChatScrollController } from './useChatScrollController';
 import { useEscapeClose } from '../../hooks/useEscapeClose';
 import { ModelSelector } from './ModelSelector';
 import { SystemRoleSelector } from './SystemRoleSelector';
+import { ThinkingSelector } from './ThinkingSelector';
 // The branch map is heavy (SVG layout + pan/zoom) and rarely opened, so it
 // is code-split and only mounted while visible.
 const BranchDiagram = lazy(() =>
@@ -42,6 +43,9 @@ interface ChatAreaProps {
   onForkBranch?: (messageId: string, customName?: string) => void;
   conversationTitle?: string;
   conversationId?: string | null;
+  savedScrollTop?: number;
+  savedScrollFollowBottom?: boolean;
+  onSaveScrollPosition?: (conversationId: string, scrollTop: number, followBottom: boolean) => void;
   input: string;
   onInputChange: (val: string) => void;
   onSend: () => void;
@@ -56,6 +60,9 @@ interface ChatAreaProps {
   onEditUserMessage?: (messageId: string, newText: string) => void;
   groups?: ModelGroup[];
   model?: string;
+  thinkingLevel?: ThinkingLevel;
+  onThinkingLevelChange?: (level: ThinkingLevel) => void;
+  collapseThinking?: boolean;
   onSelectModel?: (model: string, endpointId: string) => void;
   modelMenuOpen?: boolean;
   onModelMenuOpenChange?: (open: boolean) => void;
@@ -80,11 +87,11 @@ interface ChatAreaProps {
 }
 
 // Height guess for the virtualizer before ResizeObserver reports the real
-// size: base row + markdown growth by content length + the pb-8/sm:pb-10 gap.
+// size: base row + markdown growth by content length + average row spacing.
 const estimateMessageRowHeight = (m: ChatMessage): number =>
   (m.role === 'user' ? 64 : 128) +
   Math.min(560, Math.ceil((m.content?.length ?? 0) / 350) * 40) +
-  40;
+  28;
 
 const LOADING_WORDS = [
   'Thinking',
@@ -152,6 +159,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onForkBranch,
   conversationTitle,
   conversationId,
+  savedScrollTop,
+  savedScrollFollowBottom,
+  onSaveScrollPosition,
   input,
   onInputChange,
   onSend,
@@ -165,6 +175,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onEditUserMessage,
   groups,
   model,
+  thinkingLevel = 'off',
+  onThinkingLevelChange,
+  collapseThinking = true,
   onSelectModel,
   modelMenuOpen = false,
   onModelMenuOpenChange,
@@ -186,29 +199,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onTextSizeScaleChange,
   onMessageWidthScaleChange,
 }) => {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollController = useChatScrollController({
+    conversationId,
+    messages,
+    isLoading,
+    isCompressing,
+    savedScrollTop,
+    savedScrollFollowBottom,
+    onSavePosition: onSaveScrollPosition,
+  });
+  const scrollRef = scrollController.scrollRef;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const stickToBottom = useRef<boolean>(true);
-  // Set after a send: keeps the sent user message anchored near the top and
-  // suppresses bottom-follow until the user scrolls or jumps to the end.
-  const anchorActiveRef = useRef<boolean>(false);
-  const anchorMessageIdRef = useRef<string | null>(null);
-  const pendingFocusIdRef = useRef<string | null>(null);
-  const bottomSpacerRef = useRef<HTMLDivElement | null>(null);
-  const contentRef = useRef<HTMLDivElement | null>(null);
-  const ignoreScrollEventRef = useRef<boolean>(false);
-  const anchorRafRef = useRef<number | null>(null);
-  const anchorLastScrollTopRef = useRef<number>(0);
-  const scrollRaf = useRef<number | null>(null);
-  const conversationKeyRef = useRef<string>('');
-  const openFramesRef = useRef<number[]>([]);
-  const [showScrollButton, setShowScrollButton] = useState(false);
-  // True for the two frames after a conversation switch: bubbles render
-  // with real sizes so scrollHeight is accurate for the jump to the end.
-  const [isSettling, setIsSettling] = useState(false);
-  // Covers the chat while a conversation switch is being positioned at the
-  // bottom, so the true scroll height is measured before anything is seen.
-  const [chatReadyKey, setChatReadyKey] = useState<string>('');
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -255,11 +256,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   });
 
   const stableRegenerate = useCallback(
-    (id: string) => latestProps.current.onRegenerate?.(id),
+    (id: string) => {
+      scrollController.captureAnchor();
+      latestProps.current.onRegenerate?.(id);
+    },
     []
   );
   const stableChangeVariant = useCallback(
-    (id: string, dir: 1 | -1) => latestProps.current.onChangeVariant?.(id, dir),
+    (id: string, dir: 1 | -1) => {
+      scrollController.captureAnchor();
+      latestProps.current.onChangeVariant?.(id, dir);
+    },
     []
   );
   const stableToggleCheckpoint = useCallback(
@@ -334,6 +341,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             !isCompressed &&
             isLoading &&
             !m.content &&
+            !m.thinkingContent &&
             m.id === lastMessage?.id;
           return !isPendingReply;
         })
@@ -346,9 +354,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   );
   const virtualRows = useVirtualRows(scrollRef, rowItems);
 
-  const chatKey = conversationId ?? messages[0]?.id ?? 'empty';
   const isOpeningChat =
-    messages.length > 0 && chatKey !== chatReadyKey && !pendingFocusIdRef.current;
+    messages.length > 0 && !scrollController.isReady;
 
   // Size the composer before the scroll effect measures the message list.
   useLayoutEffect(() => {
@@ -384,228 +391,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     setHistoryIdx(null);
     draftRef.current = '';
   }, [conversationId]);
-
-  const stopAutoScroll = () => {
-    if (scrollRaf.current !== null) {
-      cancelAnimationFrame(scrollRaf.current);
-      scrollRaf.current = null;
-    }
-    if (anchorRafRef.current !== null) {
-      cancelAnimationFrame(anchorRafRef.current);
-      anchorRafRef.current = null;
-    }
-  };
-
-  // Ease towards the bottom instead of teleporting, so new messages and
-  // streaming tokens glide into place rather than snapping the whole list.
-  const lastHeightRef = useRef<number>(0);
-  const growthRateRef = useRef<number>(0);
-
-  const followBottom = () => {
-    stopAutoScroll();
-    lastHeightRef.current = scrollRef.current?.scrollHeight ?? 0;
-    growthRateRef.current = 0;
-    const step = () => {
-      const el = scrollRef.current;
-      if (!el) {
-        scrollRaf.current = null;
-        return;
-      }
-      const currentHeight = el.scrollHeight;
-      const heightDelta = currentHeight - lastHeightRef.current;
-      lastHeightRef.current = currentHeight;
-      
-      // Track growth rate (pixels per frame) - make it more responsive
-      growthRateRef.current = growthRateRef.current * 0.5 + heightDelta * 0.5;
-      
-      const target = el.scrollHeight - el.clientHeight;
-      const delta = target - el.scrollTop;
-      if (Math.abs(delta) < 0.75) {
-        el.scrollTop = target;
-        scrollRaf.current = null;
-        return;
-      }
-      // Follow generation speed: if content is growing fast, scroll faster
-      const baseEase = 0.2;
-      const growthBoost = Math.min(growthRateRef.current * 0.25, 0.7);
-      const ease = baseEase + growthBoost;
-      el.scrollTop += delta * ease;
-      scrollRaf.current = requestAnimationFrame(step);
-    };
-    scrollRaf.current = requestAnimationFrame(step);
-  };
-
-  const clearAnchorSpacer = () => {
-    const spacer = bottomSpacerRef.current;
-    if (spacer) spacer.style.height = '0px';
-    anchorMessageIdRef.current = null;
-  };
-
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const key = conversationId ?? messages[0]?.id ?? 'empty';
-    const focusId = pendingFocusIdRef.current;
-    pendingFocusIdRef.current = null;
-
-    if (conversationKeyRef.current !== key) {
-      // Switching chats should land at the bottom instantly — unless this
-      // switch is actually the first send creating the conversation, in
-      // which case the sent message anchors near the top instead.
-      conversationKeyRef.current = key;
-      stopAutoScroll();
-      lastHeightRef.current = 0;
-      growthRateRef.current = 0;
-      anchorActiveRef.current = false;
-      anchorMessageIdRef.current = null;
-      if (bottomSpacerRef.current) bottomSpacerRef.current.style.height = '0px';
-      stickToBottom.current = true;
-      setIsSettling(true);
-      if (focusId) {
-        // Sends just land at the bottom — no loader, no top anchor.
-        setChatReadyKey(key);
-        const f = requestAnimationFrame(() => {
-          if (conversationKeyRef.current !== key) return;
-          const el2 = scrollRef.current;
-          if (el2) scrollContentToBottom(el2);
-          setIsSettling(false);
-        });
-        openFramesRef.current.push(f);
-      } else {
-        // Invalidate readiness up front so even a rapid A→B→A switch shows
-        // the loader instead of flashing stale scroll position.
-        openFramesRef.current.forEach(cancelAnimationFrame);
-        openFramesRef.current = [];
-        setChatReadyKey('');
-        el.scrollTop = el.scrollHeight;
-        // content-visibility bubbles report estimated heights until rendered,
-        // so re-measure once they paint with real sizes, then re-enable skip.
-        const f1 = requestAnimationFrame(() => {
-          if (conversationKeyRef.current !== key) return;
-          const el2 = scrollRef.current;
-          if (el2) el2.scrollTop = el2.scrollHeight;
-          const f2 = requestAnimationFrame(() => {
-            if (conversationKeyRef.current !== key) return;
-            // Force the content-visibility estimates to apply while the
-            // loader is still up, re-pin to the bottom, then reveal.
-            flushSync(() => setIsSettling(false));
-            const el3 = scrollRef.current;
-            if (el3) scrollContentToBottom(el3);
-            setChatReadyKey(key);
-          });
-          openFramesRef.current.push(f2);
-        });
-        openFramesRef.current.push(f1);
-      }
-      return;
-    }
-
-    if (focusId) {
-      // Sent message: stay pinned to the bottom and let the stream glide.
-      anchorActiveRef.current = false;
-      anchorMessageIdRef.current = null;
-      if (bottomSpacerRef.current) bottomSpacerRef.current.style.height = '0px';
-      stickToBottom.current = true;
-      scrollContentToBottom(el);
-      return;
-    }
-    if (!stickToBottom.current) return;
-    if (isLoading || isCompressing) {
-      // Streaming: glide to keep up with appended tokens.
-      followBottom();
-    } else {
-      // Passive growth (settling heights, late layout): snap instantly so the
-      // view doesn't visibly drift downward after a reload/switch.
-      stopAutoScroll();
-      const el2 = scrollRef.current;
-      if (el2) el2.scrollTop = el2.scrollHeight;
-    }
-  }, [messages, isLoading, isCompressing, conversationId]);
-
-  useEffect(() => stopAutoScroll, []);
-
-  // useChat emits this right after appending the sent user message; the
-  // layout effect above consumes the id once the row has rendered.
-  useEffect(() => {
-    const onFocusMessage = (e: Event) => {
-      pendingFocusIdRef.current = (e as CustomEvent<string>).detail ?? null;
-    };
-    window.addEventListener('quite:focus-message', onFocusMessage);
-    return () => window.removeEventListener('quite:focus-message', onFocusMessage);
-  }, []);
-
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // Ignore the scroll events produced by our own follow animation.
-    if (scrollRaf.current !== null) return;
-    if (anchorRafRef.current !== null) {
-      // Anchor animation drives scrollTop every frame; only a mismatch means
-      // the user grabbed the scrollbar mid-animation.
-      if (Math.abs(el.scrollTop - anchorLastScrollTopRef.current) < 4) {
-        ignoreScrollEventRef.current = false;
-        return;
-      }
-      cancelAnimationFrame(anchorRafRef.current);
-      anchorRafRef.current = null;
-      anchorActiveRef.current = false;
-      clearAnchorSpacer();
-    }
-    if (ignoreScrollEventRef.current) {
-      ignoreScrollEventRef.current = false;
-      return;
-    }
-    setMsgMenu(null);
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (anchorActiveRef.current) {
-      // A real user scroll cancels the sent-message anchor.
-      anchorActiveRef.current = false;
-      clearAnchorSpacer();
-    }
-    stickToBottom.current = distanceFromBottom < 80;
-    // Show scroll-to-bottom button when user scrolls up significantly
-    setShowScrollButton(distanceFromBottom > 200);
-  };
-
-  // Align the real bottom of the message content (not estimated scrollHeight)
-  // to the bottom of the viewport, preserving the scroll container's padding.
-  const scrollContentToBottom = (el: HTMLDivElement) => {
-    const content = contentRef.current;
-    if (!content) {
-      el.scrollTop = el.scrollHeight;
-      return;
-    }
-    const elRect = el.getBoundingClientRect();
-    const contentRect = content.getBoundingClientRect();
-    const contentBottom = contentRect.bottom - elRect.top + el.scrollTop;
-    const paddingBottom = parseFloat(getComputedStyle(el).paddingBottom) || 0;
-    el.scrollTop = Math.max(0, contentBottom - el.clientHeight + paddingBottom);
-  };
-
-  const scrollToBottom = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    stopAutoScroll();
-    anchorActiveRef.current = false;
-    clearAnchorSpacer();
-    stickToBottom.current = true;
-    setShowScrollButton(false);
-    // Instant scroll to bottom
-    scrollContentToBottom(el);
-  };
-
-  // Hide scroll button when user starts scrolling manually
-  const handleWheel = () => {
-    stopAutoScroll();
-    anchorActiveRef.current = false;
-    clearAnchorSpacer();
-    const el = scrollRef.current;
-    if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottom.current = distanceFromBottom < 80;
-    // Don't show button if user is actively scrolling (they're already navigating)
-    setShowScrollButton(distanceFromBottom > 200 && !stickToBottom.current);
-  };
 
   const recallHistory = (dir: -1 | 1) => {
     if (dir === -1) {
@@ -731,6 +516,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         cancelEdit();
         return;
       }
+      scrollController.captureAnchor();
       latestProps.current.onEditUserMessage?.(m.id, trimmed);
       cancelEdit();
     },
@@ -911,12 +697,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         <div
           ref={scrollRef}
           data-chat-scroll
-          onScroll={handleScroll}
-          onWheel={handleWheel}
-          onTouchStart={handleWheel}
-          className={`scroll-instant flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6 ${isSettling ? 'chat-settling' : ''}`}
+          onScroll={scrollController.handleScroll}
+          onWheel={(e) => scrollController.handleWheel(e.deltaY)}
+          onTouchStart={scrollController.handleTouchStart}
+          onTouchMove={scrollController.handleTouchMove}
+          className="chat-virtual-scroll scroll-instant flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6"
         >
-          <div ref={contentRef} className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
+          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
@@ -965,7 +752,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     <div
                       key={m.id}
                       ref={virtualRows.registerRow(item.key)}
-                      className="min-w-0 pb-8 sm:pb-10"
+                      className="min-w-0 pb-6 sm:pb-8"
                     >
                       <MessageRow
                         m={m}
@@ -980,6 +767,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                         isCopied={copiedId === m.id}
                         textSizeScale={textSizeScale}
                         messageWidthScale={messageWidthScale}
+                        collapseThinking={collapseThinking}
                         onEditTextChange={handleEditTextChange}
                         onStartEdit={startEdit}
                         onCancelEdit={cancelEdit}
@@ -1004,7 +792,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               lastMessage &&
               lastMessage.role === 'assistant' &&
               !isCompressionCheckpoint(lastMessage) &&
-              !lastMessage.content) ||
+              !lastMessage.content &&
+              !lastMessage.thinkingContent) ||
               isCompressing ||
               errorMessage) && (
               <div
@@ -1018,7 +807,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   lastMessage &&
                   lastMessage.role === 'assistant' &&
                   !isCompressionCheckpoint(lastMessage) &&
-                  !lastMessage.content && (
+                  !lastMessage.content &&
+                  !lastMessage.thinkingContent && (
                     <div className="message-enter flex items-center gap-3 pl-1">
                       <LoadingIndicator />
                     </div>
@@ -1046,7 +836,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </div>
             )}
           </div>
-          <div ref={bottomSpacerRef} className="shrink-0" />
         </div>
         <div
           className={`absolute inset-0 z-20 flex items-center justify-center bg-th-main transition-opacity duration-200 ease-out ${
@@ -1060,9 +849,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
 
         {/* Scroll to bottom button */}
-        {showScrollButton && (
+        {scrollController.showScrollButton && (
           <button
-            onClick={scrollToBottom}
+            onClick={scrollController.scrollToBottom}
             className="fixed bottom-24 right-6 z-40 p-2.5 rounded-full bg-th-surface border border-th-border shadow-lg text-th-text-2 hover:text-th-text hover:bg-th-elevated transition-all duration-200 cursor-pointer"
             title="Scroll to bottom"
           >
@@ -1129,6 +918,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               open={modelMenuOpen}
               onOpenChange={onModelMenuOpenChange || (() => {})}
               onAddProvider={onAddProvider}
+            />
+            <ThinkingSelector
+              value={thinkingLevel}
+              onChange={onThinkingLevelChange || (() => {})}
+              disabled={isLoading}
             />
             {messages.length === 0 && (
               <SystemRoleSelector
@@ -1201,7 +995,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   className={item}
                   disabled={isLoading}
                   onClick={() => {
-                    onRegenerate?.(m.id);
+                    stableRegenerate(m.id);
                     setMsgMenu(null);
                   }}
                 >

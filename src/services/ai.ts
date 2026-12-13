@@ -1,12 +1,14 @@
-import { ChatMessage, EndpointConfig } from '../types';
+import { ChatMessage, EndpointConfig, ThinkingLevel } from '../types';
 import { sessionKeys } from './keyStore';
 
 export interface SendMessageOptions {
   endpoint: EndpointConfig;
   model: string;
   systemPrompt?: string;
+  thinkingLevel?: ThinkingLevel;
   messages: ChatMessage[];
   onDelta?: (delta: string) => void;
+  onThinkingDelta?: (delta: string) => void;
   /** Abort the in-flight request (streaming transports only). */
   signal?: AbortSignal;
 }
@@ -132,8 +134,24 @@ async function httpPost(
   }
 }
 
+function readReasoning(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .map((part: any) => typeof part?.text === 'string' ? part.text : '')
+    .join('');
+}
+
+function extractReasoning(delta: any): string {
+  for (const value of [delta?.reasoning_content, delta?.reasoning, delta?.analysis, delta?.reasoning_details]) {
+    const text = readReasoning(value);
+    if (text) return text;
+  }
+  return '';
+}
+
 /** Incremental SSE parser shared by every streaming transport. */
-function createSseParser(onDelta: (delta: string) => void) {
+function createSseParser(onDelta: (delta: string) => void, onThinkingDelta?: (delta: string) => void) {
   let buffer = '';
   return (chunk: string) => {
     buffer += chunk;
@@ -148,8 +166,11 @@ function createSseParser(onDelta: (delta: string) => void) {
 
       try {
         const data = JSON.parse(trimmed.slice(5).trimStart());
-        const delta = data.choices?.[0]?.delta?.content || '';
-        if (delta) onDelta(delta);
+        const delta = data.choices?.[0]?.delta;
+        const content = typeof delta?.content === 'string' ? delta.content : '';
+        const reasoning = extractReasoning(delta);
+        if (content) onDelta(content);
+        if (reasoning) onThinkingDelta?.(reasoning);
       } catch {
         // Partial JSON or heartbeat, ignore.
       }
@@ -159,13 +180,17 @@ function createSseParser(onDelta: (delta: string) => void) {
 
 async function readSse(
   response: Response,
-  onDelta: (delta: string) => void
+  onDelta: (delta: string) => void,
+  onThinkingDelta?: (delta: string) => void
 ): Promise<string> {
   if (!response.body) {
     const text = await response.text();
     let content = '';
     try {
-      content = JSON.parse(text)?.choices?.[0]?.message?.content || '';
+      const message = JSON.parse(text)?.choices?.[0]?.message;
+      content = typeof message?.content === 'string' ? message.content : '';
+      const reasoning = extractReasoning(message);
+      if (reasoning) onThinkingDelta?.(reasoning);
     } catch {
       content = text;
     }
@@ -179,7 +204,7 @@ async function readSse(
   const feed = createSseParser((delta) => {
     fullText += delta;
     onDelta(delta);
-  });
+  }, onThinkingDelta);
 
   while (true) {
     const { done, value } = await reader.read();
@@ -200,6 +225,7 @@ async function streamViaElectron(
   headers: Record<string, string>,
   body: string,
   onDelta: (delta: string) => void,
+  onThinkingDelta?: (delta: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -213,7 +239,7 @@ async function streamViaElectron(
     const feed = createSseParser((delta) => {
       fullText += delta;
       onDelta(delta);
-    });
+    }, onThinkingDelta);
 
     const settle = (fn: () => void) => {
       if (settled) return;
@@ -248,6 +274,7 @@ async function streamViaDevProxy(
   headers: Record<string, string>,
   body: string,
   onDelta: (delta: string) => void,
+  onThinkingDelta?: (delta: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
   const response = await fetch(DEV_PROXY_PATH, {
@@ -259,7 +286,7 @@ async function streamViaDevProxy(
   if (!response.ok) {
     throw new Error(formatApiError(response.status, await response.text()));
   }
-  return readSse(response, onDelta);
+  return readSse(response, onDelta, onThinkingDelta);
 }
 
 /**
@@ -388,8 +415,10 @@ export async function sendChatMessage({
   endpoint,
   model,
   systemPrompt,
+  thinkingLevel = 'off',
   messages,
   onDelta,
+  onThinkingDelta,
   signal,
 }: SendMessageOptions): Promise<string> {
   const url = chatCompletionsUrl(endpoint.baseUrl);
@@ -415,21 +444,22 @@ export async function sendChatMessage({
     model: model || endpoint.models[0]?.id,
     messages: formattedMessages,
     stream: Boolean(onDelta),
+    ...(thinkingLevel !== 'off' ? { reasoning_effort: thinkingLevel } : {}),
   });
 
   if (onDelta) {
     if (typeof window !== 'undefined' && window.electronAPI?.streamChat) {
-      return streamViaElectron(url, headers, body, onDelta, signal);
+    return streamViaElectron(url, headers, body, onDelta, onThinkingDelta, signal);
     }
     if (canUseDevProxy()) {
-      return streamViaDevProxy(url, headers, body, onDelta, signal);
+      return streamViaDevProxy(url, headers, body, onDelta, onThinkingDelta, signal);
     }
 
     const response = await fetch(url, { method: 'POST', headers, body, signal });
     if (!response.ok) {
       throw new Error(formatApiError(response.status, await response.text()));
     }
-    return readSse(response, onDelta);
+    return readSse(response, onDelta, onThinkingDelta);
   }
 
   const res = await httpPost(url, headers, body);

@@ -207,6 +207,7 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
 
   const inputClass =
     'w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text hover:border-th-border-strong focus:outline-none focus:border-th-border-strong transition-colors';
+  const monoInputClass = `${inputClass} pl-9 font-mono text-[13px]`;
 
   return (
     <div className="flex flex-col h-full min-h-0 animate-in fade-in duration-200">
@@ -283,60 +284,60 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
                 </span>
               </div>
               <div className="p-4 space-y-4">
-              <div>
-                <label className="block text-xs text-th-muted mb-1">
-                  Provider Name
-                </label>
-                <input
-                  type="text"
-                  value={draft.name}
-                  onChange={(e) => handleEndpointChange('name', e.target.value)}
-                  placeholder="e.g. OpenAI / Groq / Local Ollama"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs text-th-muted mb-1">
-                  Base URL
-                </label>
-                <div className="relative flex items-center">
-                  <Globe className="w-4 h-4 text-th-faint absolute left-3" />
+                <div>
+                  <label className="block text-xs text-th-muted mb-1">
+                    Provider Name
+                  </label>
                   <input
                     type="text"
-                    value={draft.baseUrl}
-                    onChange={(e) => handleEndpointChange('baseUrl', e.target.value)}
-                    placeholder="https://api.openai.com/v1"
-                    className={`${inputClass} pl-9 font-mono text-[13px]`}
+                    value={draft.name}
+                    onChange={(e) => handleEndpointChange('name', e.target.value)}
+                    placeholder="e.g. OpenAI / Groq / Local Ollama"
+                    className={inputClass}
                   />
                 </div>
-                <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
-                  Any OpenAI-compatible API. Plain{' '}
-                  <span className="font-mono text-th-muted">http://</span> is fine for
-                  local servers (e.g.{' '}
-                  <span className="font-mono text-th-muted">http://localhost:11434/v1</span>).
-                </p>
-              </div>
 
-              <div>
-                <label className="block text-xs text-th-muted mb-1">
-                  API Key
-                </label>
-                <div className="relative flex items-center">
-                  <Key className="w-4 h-4 text-th-faint absolute left-3" />
-                  <input
-                    type="password"
-                    value={draft.apiKey}
-                    onChange={(e) => handleEndpointChange('apiKey', e.target.value)}
-                    placeholder="sk-... (or none)"
-                    className={`${inputClass} pl-9 font-mono text-[13px]`}
-                  />
+                <div>
+                  <label className="block text-xs text-th-muted mb-1">
+                    Base URL
+                  </label>
+                  <div className="relative flex items-center">
+                    <Globe className="w-4 h-4 text-th-faint absolute left-3" />
+                    <input
+                      type="text"
+                      value={draft.baseUrl}
+                      onChange={(e) => handleEndpointChange('baseUrl', e.target.value)}
+                      placeholder="https://api.openai.com/v1"
+                      className={monoInputClass}
+                    />
+                  </div>
+                  <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
+                    Any OpenAI-compatible API. Plain{' '}
+                    <span className="font-mono text-th-muted">http://</span> is fine for
+                    local servers (e.g.{' '}
+                    <span className="font-mono text-th-muted">http://localhost:11434/v1</span>).
+                  </p>
                 </div>
-                <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
-                  Stored locally. Leave empty or type{' '}
-                  <span className="font-mono text-th-muted">none</span> for local endpoints.
-                </p>
-              </div>
+
+                <div>
+                  <label className="block text-xs text-th-muted mb-1">
+                    API Key
+                  </label>
+                  <div className="relative flex items-center">
+                    <Key className="w-4 h-4 text-th-faint absolute left-3" />
+                    <input
+                      type="password"
+                      value={draft.apiKey}
+                      onChange={(e) => handleEndpointChange('apiKey', e.target.value)}
+                      placeholder="sk-... (or none)"
+                      className={monoInputClass}
+                    />
+                  </div>
+                  <p className="text-[11px] text-th-faint mt-1.5 leading-relaxed">
+                    Stored locally. Leave empty or type{' '}
+                    <span className="font-mono text-th-muted">none</span> for local endpoints.
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -353,160 +354,155 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
 
             <div className="bg-th-panel rounded-2xl border border-th-border overflow-hidden">
               <div className="p-4 space-y-3">
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={newModelId}
-                  onChange={(e) => setNewModelId(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddModel();
-                    }
+                <form
+                  className="space-y-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAddModel();
                   }}
-                  placeholder="Model ID (e.g. gpt-4o)"
-                  className={`${inputClass} !py-2 text-xs font-mono`}
-                />
-                <div className="flex items-center gap-2">
+                >
                   <input
                     type="text"
-                    value={newModelNickname}
-                    onChange={(e) => setNewModelNickname(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddModel();
-                      }
-                    }}
-                    placeholder="Nickname (optional)"
-                    className={`${inputClass} !py-2 text-xs font-mono flex-1`}
+                    value={newModelId}
+                    onChange={(e) => setNewModelId(e.target.value)}
+                    placeholder="Model ID (e.g. gpt-4o)"
+                    className={`${inputClass} !py-2 text-xs font-mono`}
                   />
-                  <button
-                    onClick={handleAddModel}
-                    disabled={!newModelId.trim() || newModelDuplicate}
-                    title={
-                      newModelDuplicate ? 'This model ID is already added' : undefined
-                    }
-                    className="px-4 py-2 bg-th-elevated hover:bg-th-hover disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-th-text rounded-lg transition-colors cursor-pointer shrink-0"
-                  >
-                    Add Model
-                  </button>
-                </div>
-                {newModelDuplicate && (
-                  <p className="text-[11px] text-amber-500">
-                    This model ID is already in the list.
-                  </p>
-                )}
-              </div>
-
-              <div className="max-h-[280px] overflow-y-auto space-y-1.5 pr-1">
-                {draft.models.map((m, index) => {
-                  const isEditing = editingIndex === index;
-                  return (
-                    <div
-                      key={`${m.id}:${index}`}
-                      className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-th-surface/70 border border-th-border hover:bg-th-hover hover:border-th-border-strong transition-colors"
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newModelNickname}
+                      onChange={(e) => setNewModelNickname(e.target.value)}
+                      placeholder="Nickname (optional)"
+                      className={`${inputClass} !py-2 text-xs font-mono flex-1`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newModelId.trim() || newModelDuplicate}
+                      title={
+                        newModelDuplicate ? 'This model ID is already added' : undefined
+                      }
+                      className="px-4 py-2 bg-th-elevated hover:bg-th-hover disabled:opacity-40 disabled:cursor-not-allowed text-xs font-medium text-th-text rounded-lg transition-colors cursor-pointer shrink-0"
                     >
-                      {isEditing ? (
-                        <div className="flex items-center gap-1.5 w-full">
-                          <input
-                            type="text"
-                            value={editModelId}
-                            onChange={(e) => setEditModelId(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitEditModel();
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                setEditingIndex(null);
-                              }
+                      Add Model
+                    </button>
+                  </div>
+                  {newModelDuplicate && (
+                    <p className="text-[11px] text-amber-500">
+                      This model ID is already in the list.
+                    </p>
+                  )}
+                </form>
+
+                <div className="max-h-[280px] overflow-y-auto space-y-1.5 pr-1">
+                  {draft.models.map((m, index) => {
+                    const isEditing = editingIndex === index;
+                    return (
+                      <div
+                        key={`${m.id}:${index}`}
+                        className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-th-surface/70 border border-th-border hover:bg-th-hover hover:border-th-border-strong transition-colors"
+                      >
+                        {isEditing ? (
+                          <form
+                            className="flex items-center gap-1.5 w-full"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitEditModel();
                             }}
-                            placeholder="Model ID"
-                            autoFocus
-                            className="flex-1 min-w-0 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
-                          />
-                          <input
-                            type="text"
-                            value={editModelNickname}
-                            onChange={(e) => setEditModelNickname(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                commitEditModel();
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                setEditingIndex(null);
+                          >
+                            <input
+                              type="text"
+                              value={editModelId}
+                              onChange={(e) => setEditModelId(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingIndex(null);
+                                }
+                              }}
+                              placeholder="Model ID"
+                              autoFocus
+                              className="flex-1 min-w-0 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
+                            />
+                            <input
+                              type="text"
+                              value={editModelNickname}
+                              onChange={(e) => setEditModelNickname(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingIndex(null);
+                                }
+                              }}
+                              placeholder="Nickname"
+                              className="w-28 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!editModelId.trim() || editModelDuplicate}
+                              title={
+                                editModelDuplicate
+                                  ? 'Another model already uses this ID'
+                                  : 'Done'
                               }
-                            }}
-                            placeholder="Nickname"
-                            className="w-28 bg-th-input border border-th-border-strong rounded px-2 py-1 text-xs text-th-text font-mono focus:outline-none focus:border-th-muted"
-                          />
-                          <button
-                            onClick={commitEditModel}
-                            disabled={!editModelId.trim() || editModelDuplicate}
-                            title={
-                              editModelDuplicate
-                                ? 'Another model already uses this ID'
-                                : 'Done'
-                            }
-                            className="p-1.5 text-emerald-400 hover:text-emerald-300 rounded hover:bg-emerald-900/20 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setEditingIndex(null)}
-                            title="Cancel"
-                            className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="min-w-0 flex-1 pr-2">
-                            {m.nickname ? (
-                              <div className="flex flex-col">
-                                <span className="text-xs font-medium text-th-text truncate">
-                                  {m.nickname}
-                                </span>
-                                <span className="text-[11px] font-mono text-th-muted truncate">
+                              className="p-1.5 text-emerald-400 hover:text-emerald-300 rounded hover:bg-emerald-900/20 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingIndex(null)}
+                              title="Cancel"
+                              className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </form>
+                          ) : (
+                          <>
+                            <div className="min-w-0 flex-1 pr-2">
+                              {m.nickname ? (
+                                <div className="flex flex-col">
+                                  <span className="text-xs font-medium text-th-text truncate">
+                                    {m.nickname}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-th-muted truncate">
+                                    {m.id}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs font-mono text-th-text truncate block">
                                   {m.id}
                                 </span>
-                              </div>
-                            ) : (
-                              <span className="text-xs font-mono text-th-text truncate block">
-                                {m.id}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              onClick={() => startEditModel(index)}
-                              className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
-                              title="Edit model"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleRemoveModel(m.id)}
-                              className="p-1.5 text-red-400 hover:text-red-300 rounded hover:bg-red-950/30 transition-colors cursor-pointer"
-                              title="Remove model"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-                {draft.models.length === 0 && (
-                  <p className="px-3 py-6 text-center text-xs text-th-faint">
-                    No models yet. Apply a template or add a model ID above.
-                  </p>
-                )}
-              </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => startEditModel(index)}
+                                className="p-1.5 text-th-muted hover:text-th-text rounded hover:bg-th-hover transition-colors cursor-pointer"
+                                title="Edit model"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleRemoveModel(m.id)}
+                                className="p-1.5 text-red-400 hover:text-red-300 rounded hover:bg-red-950/30 transition-colors cursor-pointer"
+                                title="Remove model"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {draft.models.length === 0 && (
+                    <p className="px-3 py-6 text-center text-xs text-th-faint">
+                      No models yet. Apply a template or add a model ID above.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </div>

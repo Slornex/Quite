@@ -1,7 +1,8 @@
-import React, { useCallback, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useRef } from 'react';
 import { ChevronDown, Plus } from 'lucide-react';
 import { ModelGroup } from '../../types';
 import { useDismissable } from '../../hooks/useToasts';
+import { useListNavigation } from '../../hooks/useListNavigation';
 
 interface ModelSelectorProps {
   groups: ModelGroup[];
@@ -24,7 +25,6 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   onAddProvider,
 }) => {
   const [query, setQuery] = useState('');
-  const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const listRef = useRef<HTMLDivElement>(null);
   const handleClose = useCallback(() => onOpenChange(false), [onOpenChange]);
   const rootRef = useDismissable(open, handleClose);
@@ -53,54 +53,24 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     g.models.map((m) => ({ ...m, endpointId: g.endpointId, provider: g.provider }))
   );
 
-  // Reset highlight when dropdown opens or query changes
-  useEffect(() => {
-    setHighlightedIndex(-1);
-  }, [open, query]);
-
-  // Scroll highlighted item into view
-  useEffect(() => {
-    if (highlightedIndex >= 0 && listRef.current) {
-      const items = listRef.current.querySelectorAll('[data-model-item]');
-      const item = items[highlightedIndex] as HTMLElement;
-      if (item) {
-        item.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
-    }
-  }, [highlightedIndex]);
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (flatModels.length === 0) return;
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? 1 : -1;
-    setHighlightedIndex((prev) => {
-      const next = prev + delta;
-      if (next < 0) return 0;
-      if (next >= flatModels.length) return flatModels.length - 1;
-      return next;
-    });
+  // Plain function (not memoized): the nav hook's handlers are recreated
+  // each render, so this always sees the latest flatModels.
+  const pickModel = (index: number) => {
+    const model = flatModels[index];
+    if (!model) return;
+    onSelect(model.id, model.endpointId);
+    onOpenChange(false);
+    setQuery('');
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const delta = e.key === 'ArrowDown' ? 1 : -1;
-      setHighlightedIndex((prev) => {
-        const next = prev + delta;
-        if (next < 0) return 0;
-        if (next >= flatModels.length) return flatModels.length - 1;
-        return next;
-      });
-    } else if (e.key === 'Enter' && highlightedIndex >= 0 && highlightedIndex < flatModels.length) {
-      e.preventDefault();
-      const model = flatModels[highlightedIndex];
-      onSelect(model.id, model.endpointId);
-      onOpenChange(false);
-      setQuery('');
-    } else if (e.key === 'Escape') {
-      onOpenChange(false);
-    }
-  };
+  const { highlightedIndex, handleWheel, handleKeyDown } = useListNavigation({
+    count: flatModels.length,
+    listRef,
+    itemAttr: '[data-model-item]',
+    resetDeps: [open, query],
+    onPick: pickModel,
+    onClose: handleClose,
+  });
 
   return (
     <div className="relative" ref={rootRef}>
