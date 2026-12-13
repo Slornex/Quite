@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Trash2, Key, Globe, Sliders, Pencil, Check, X, Boxes } from 'lucide-react';
+import { Trash2, Key, Globe, Pencil, Check, X, Boxes, Sparkles } from 'lucide-react';
 import { EndpointConfig, ModelConfig } from '../../../types';
 
 interface ProviderTemplate {
@@ -209,73 +209,66 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
     'w-full bg-th-surface border border-th-border rounded-lg px-3 py-2 text-sm text-th-text hover:border-th-border-strong focus:outline-none focus:border-th-border-strong transition-colors';
   const monoInputClass = `${inputClass} pl-9 font-mono text-[13px]`;
 
-  return (
-    <div className="flex flex-col h-full min-h-0 animate-in fade-in duration-200">
+  const editorContent = (
+    <div className="flex flex-col h-full min-h-0">
       {/* Editor header */}
-      <div className="px-6 py-4 border-b border-th-border flex items-center justify-between shrink-0">
+      <div className="px-5 sm:px-7 py-4 border-b border-th-border bg-gradient-to-r from-th-surface/90 via-th-panel to-th-panel flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            onClick={onBack}
-            title="Back to providers"
-            className="p-1.5 -ml-1.5 rounded-lg text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <Sliders className="w-4 h-4 text-th-muted shrink-0" />
+          <div className="w-10 h-10 rounded-2xl bg-emerald-500/12 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+            {isNew ? <Sparkles className="w-5 h-5" /> : <Globe className="w-5 h-5" />}
+          </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-th-text truncate">
-              {isNew ? 'Add Provider' : draft.name || 'Edit Provider'}
+            <h2 id="provider-editor-title" className="text-base font-semibold text-th-text truncate">
+              {isNew ? 'Connect a provider' : draft.name || 'Edit Provider'}
             </h2>
-            <p className="text-[11px] text-th-faint truncate">
-              {isNew ? 'Configure a new API endpoint' : draft.baseUrl}
+            <p className="text-xs text-th-muted truncate mt-0.5">
+              {isNew ? 'Add a compatible AI service and choose the models it provides.' : 'Update this provider’s connection and available models.'}
             </p>
           </div>
         </div>
-        {!isNew && (
+        <div className="flex items-center gap-1 shrink-0">
+          {!isNew && (
+            <button
+              onClick={onDelete}
+              className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1.5 px-2.5 py-2 rounded-xl hover:bg-red-950/30 transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Delete</span>
+            </button>
+          )}
           <button
-            onClick={onDelete}
-            className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-red-950/30 transition-colors cursor-pointer shrink-0"
+            type="button"
+            onClick={onBack}
+            aria-label="Close provider editor"
+            className="p-2 rounded-xl text-th-muted hover:text-th-text hover:bg-th-hover transition-colors cursor-pointer shrink-0"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete provider
+            <X className="w-4 h-4" />
           </button>
-        )}
+        </div>
       </div>
 
       {/* Editor body */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 min-h-0">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start max-w-5xl">
+      <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 min-h-0">
+        <section className="mb-5 flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-th-border bg-th-surface/45 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-xs font-semibold text-th-text">Provider preset</h3>
+            <p className="text-[11px] text-th-faint mt-0.5">Optional · fills in a name, URL, and starter models.</p>
+          </div>
+          <select
+            value={activeTemplateId}
+            onChange={(event) => handleApplyTemplate(event.target.value)}
+            aria-label="Choose provider preset"
+            className="w-full sm:w-64 bg-th-panel border border-th-border rounded-xl px-3 py-2 text-xs text-th-text focus:outline-none focus:border-th-border-strong"
+          >
+            <option value="">Choose a preset…</option>
+            {PROVIDER_TEMPLATES.map((template) => (
+              <option key={template.id} value={template.id}>{template.name}</option>
+            ))}
+          </select>
+        </section>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 lg:gap-6 items-start w-full max-w-5xl mx-auto">
           {/* Left Column: Provider Details */}
           <div className="space-y-4">
-            {/* Quick-start templates as selectable chips */}
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-th-muted mb-2">
-                Quick start
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {PROVIDER_TEMPLATES.map((t) => {
-                  const active = activeTemplateId === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => handleApplyTemplate(t.id)}
-                      className={`px-2.5 py-1.5 text-[11px] font-medium rounded-lg border transition-all cursor-pointer ${
-                        active
-                          ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/40'
-                          : 'bg-th-panel text-th-muted border-th-border hover:text-th-text hover:bg-th-hover hover:border-th-border-strong'
-                      }`}
-                    >
-                      {t.name}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-[11px] text-th-faint mt-2">
-                Picking a template fills in the name, URL and a starter model list — everything stays editable.
-              </p>
-            </div>
-
             <div className="bg-th-panel rounded-2xl border border-th-border overflow-hidden">
               <div className="flex items-center gap-2 px-4 py-3 border-b border-th-border-subtle bg-th-surface/50">
                 <Globe className="w-3.5 h-3.5 text-th-muted" />
@@ -510,9 +503,9 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
       </div>
 
       {/* Editor footer */}
-      <div className="px-6 py-4 border-t border-th-border bg-th-sidebar flex items-center justify-between gap-3 shrink-0">
+      <div className="px-5 sm:px-7 py-4 border-t border-th-border bg-th-sidebar/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <span className="text-[11px] text-th-faint select-none">
-          Changes apply when you save the provider.
+          {isNew ? 'Your API key is stored locally.' : 'Changes apply when you save the provider.'}
         </span>
         <div className="flex items-center gap-3">
           <button
@@ -524,12 +517,32 @@ export const ProviderEditor: React.FC<ProviderEditorProps> = ({
           <button
             onClick={onSave}
             disabled={!canSave}
-            className="px-4 py-2 text-xs font-medium bg-th-cta text-th-cta-text hover:bg-th-cta-hover rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="px-4 py-2 text-xs font-semibold bg-th-cta text-th-cta-text hover:bg-th-cta-hover rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
-            Save provider
+            {isNew ? 'Add provider' : 'Save provider'}
           </button>
         </div>
       </div>
+    </div>
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/65 backdrop-blur-sm p-3 sm:p-6 animate-in fade-in duration-150"
+      onClick={(event) => {
+        event.stopPropagation();
+        if (event.target === event.currentTarget) onBack();
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="provider-editor-title"
+        onClick={(event) => event.stopPropagation()}
+        className="w-[min(860px,94vw)] h-[min(640px,86vh)] max-h-[86vh] min-h-0 bg-th-panel border border-th-border rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+      >
+        {editorContent}
+      </section>
     </div>
   );
 };

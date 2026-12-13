@@ -691,21 +691,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           )}
 
-          {/* Right Tab Content — the provider editor replaces the list
-              inline (master-detail) instead of stacking a second modal. */}
-          {currentTab === 'endpoints' && providerDraft ? (
-            <ProviderEditor
-              draft={providerDraft}
-              isNew={!!newEndpointId}
-              onDraftChange={setProviderDraft}
-              onBack={requestCloseProviderEditor}
-              onSave={handleSaveProvider}
-              onDelete={handleDeleteProvider}
-              canSave={canSaveProvider}
-            />
-          ) : (
+          {/* Provider list and other settings tabs */}
           <div
-            key={providerDraft ? 'provider-editor' : currentTab}
+            key={currentTab}
             className="flex-1 p-6 overflow-y-auto scrollbar-gutter-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
           >
             {currentTab === 'endpoints' && (
@@ -804,7 +792,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             )}
           </div>
-          )}
         </div>
 
         {recording && (
@@ -850,6 +837,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               commitForm({ ...formData, shortcuts: { ...defaultShortcuts } });
               setConfirmReset(false);
             }}
+          />
+        )}
+
+        {/* Provider creation and editing share the same focused modal flow. */}
+        {providerDraft && (
+          <ProviderEditor
+            draft={providerDraft}
+            isNew={!!newEndpointId}
+            onDraftChange={setProviderDraft}
+            onBack={requestCloseProviderEditor}
+            onSave={handleSaveProvider}
+            onDelete={handleDeleteProvider}
+            canSave={canSaveProvider}
           />
         )}
 
