@@ -73,13 +73,16 @@ const ThinkingBlock: React.FC<{
 export const MarkdownContent: React.FC<MarkdownContentProps> = React.memo(
   ({ content, className, streaming = false, collapseThinking = true, thinkingContent = '' }) => {
     const parts = splitThinking(content);
+    // Separate provider reasoning is complete once user-facing answer text
+    // begins. Collapse it then, even though the answer may keep streaming.
+    const thinkingStreaming = streaming && !content.trim();
     return (
       <div className={`space-y-1 ${className || ''}`}>
         {thinkingContent.trim() && (
           <ThinkingBlock
             content={thinkingContent}
             collapsed={collapseThinking}
-            streaming={streaming}
+            streaming={thinkingStreaming}
           />
         )}
         {parts.map((part, index) => part.type === 'thinking' ? (
