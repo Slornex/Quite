@@ -538,10 +538,19 @@ export function applyTheme(themeId?: ThemeId, themeMode?: ThemeMode) {
         codeBg: '#000000',
         codeHeader: '#080808',
         codeInlineBg: '#171717',
+        // Dark theme families use intentionally dim secondary labels. Pure
+        // black OLED surfaces reduce their contrast further, so lift semantic
+        // text tones to shared readable values while keeping theme accents.
+        textPrimary: '#f4f4f5',
+        textSecondary: '#d4d4d8',
+        textMuted: '#a1a1aa',
+        textFaint: '#85858d',
+        synComment: '#85858d',
+        synPunct: '#b0b0b8',
         scroll: '#333333',
         scrollHover: '#555555',
-        shimmerBase: '#080808',
-        shimmerPeak: '#171717',
+        shimmerBase: '#85858d',
+        shimmerPeak: '#f4f4f5',
       }
     : THEMES.find((t) => t.id === id)![mode];
   const root = document.documentElement;

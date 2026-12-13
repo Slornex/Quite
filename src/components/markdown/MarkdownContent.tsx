@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Brain, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { renderBlocks } from './blocks';
 
 interface MarkdownContentProps {
@@ -51,9 +51,7 @@ const ThinkingBlock: React.FC<{
         <ChevronRight
           className={`w-3.5 h-3.5 transition-transform duration-200 ease-out motion-reduce:transition-none ${expanded ? 'rotate-90' : ''}`}
         />
-        <Brain className="w-3.5 h-3.5" />
         <span className="font-medium">{streaming ? 'Thinking…' : 'Thought process'}</span>
-        {!expanded && <span className="ml-auto text-[10px] text-th-faint">Show</span>}
       </button>
       <div
         aria-hidden={!expanded}

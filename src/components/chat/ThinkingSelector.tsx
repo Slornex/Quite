@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Brain, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { ThinkingLevel } from '../../types';
 import { useDismissable } from '../../hooks/useToasts';
 
@@ -26,6 +26,7 @@ export const ThinkingSelector: React.FC<ThinkingSelectorProps> = ({ value, model
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-label={enabled ? `Thinking settings, ${value} effort` : 'Thinking settings, off'}
         title={enabled ? `Thinking: ${value}` : 'Thinking mode off'}
         onClick={() => setOpen((current) => !current)}
         className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed no-drag ${
@@ -34,8 +35,6 @@ export const ThinkingSelector: React.FC<ThinkingSelectorProps> = ({ value, model
             : 'text-th-text-2 hover:text-th-text hover:bg-th-elevated'
         }`}
       >
-        <Brain className="w-3.5 h-3.5 shrink-0" />
-        <span>Thinking</span>
         <span className="text-[10px] uppercase text-th-muted">{enabled ? value : 'off'}</span>
         <ChevronDown className="w-3 h-3 opacity-70" />
       </button>
