@@ -42,14 +42,30 @@ function normalizeTarget(raw: string): AllowedTarget | null {
   }
 }
 
+// The endpoint lists only change when the user edits settings, so the parsed
+// allowlist is cached and rebuilt only when one of the files' mtime changes.
+let allowedTargetsCache: { signature: string; targets: AllowedTarget[] } | null = null;
+
 function allowedAiTargets(): AllowedTarget[] {
-  const targets: AllowedTarget[] = [];
   const dir = app.getPath('userData');
+  const files = ['settings.json', 'quite_db.json'].map((f) => path.join(dir, f));
+  let signature = '';
+  for (const p of files) {
+    try {
+      signature += `${fs.statSync(p).mtimeMs};`;
+    } catch {
+      signature += 'x;';
+    }
+  }
+  if (allowedTargetsCache?.signature === signature) {
+    return allowedTargetsCache.targets;
+  }
+
+  const targets: AllowedTarget[] = [];
   // settings.json holds endpoints directly; quite_db.json nests them under
   // settings (legacy/backup location).
-  for (const file of ['settings.json', 'quite_db.json']) {
+  for (const p of files) {
     try {
-      const p = path.join(dir, file);
       if (!fs.existsSync(p)) continue;
       const data = JSON.parse(fs.readFileSync(p, 'utf-8'));
       const endpoints = data?.endpoints ?? data?.settings?.endpoints;
@@ -62,6 +78,7 @@ function allowedAiTargets(): AllowedTarget[] {
       // Unreadable/corrupt file — skip it.
     }
   }
+  allowedTargetsCache = { signature, targets };
   return targets;
 }
 
@@ -88,12 +105,20 @@ const BLOCKED_MESSAGE =
 
 const MAX_REDIRECTS = 5;
 
+// Headers that carry no credentials and are safe to forward when a redirect
+// crosses to a different origin.
+const CROSS_ORIGIN_SAFE_HEADERS = new Set([
+  'content-type',
+  'accept',
+  'accept-language',
+]);
+
 type ProxyFetchResult = { response: Response } | { error: string };
 
 /**
  * fetch() that never leaves the allowlist: redirects are followed manually
  * (up to MAX_REDIRECTS) and every hop — including each Location target — must
- * pass isAllowedAiUrl. The Authorization header is dropped when a redirect
+ * pass isAllowedAiUrl. Credential headers are dropped when a redirect
  * crosses to a different origin.
  */
 async function fetchAllowedAiUrl(
@@ -138,9 +163,12 @@ async function fetchAllowedAiUrl(
       return { error: 'Request blocked: redirect has an invalid Location.' };
     }
     if (next.origin !== new URL(current).origin) {
+      // Cross-origin redirect: the target is a different (allowlisted)
+      // provider, so every credential-bearing header must be dropped —
+      // Authorization alone misses api-key / x-api-key style auth.
       currentHeaders = Object.fromEntries(
-        Object.entries(currentHeaders).filter(
-          ([k]) => k.toLowerCase() !== 'authorization'
+        Object.entries(currentHeaders).filter(([k]) =>
+          CROSS_ORIGIN_SAFE_HEADERS.has(k.toLowerCase())
         )
       );
     }

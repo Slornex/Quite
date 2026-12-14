@@ -85,9 +85,42 @@ function localAiProxy(): Plugin {
   };
 }
 
+/**
+ * Content-Security-Policy for the packaged renderer. Injected only at build
+ * time: `vite dev` needs inline refresh scripts and ws:// HMR, which a strict
+ * script-src 'self' policy would break.
+ */
+const PROD_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  // AI endpoints are user-configured and may be http:// on localhost/LAN.
+  "connect-src 'self' http: https: ws: wss:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'none'",
+].join('; ');
+
+function prodCsp(): Plugin {
+  return {
+    name: 'quite-prod-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        '</head>',
+        `    <meta http-equiv="Content-Security-Policy" content="${PROD_CSP}" />\n  </head>`
+      );
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
+    prodCsp(),
     electron([
       {
         entry: 'electron/main.ts',

@@ -44,9 +44,14 @@ export async function fetchLatestRelease(): Promise<GitHubRelease | null> {
 export function findWindowsAsset(
   release: GitHubRelease
 ): { name?: string; browser_download_url?: string; digest?: string | null } | undefined {
-  return Array.isArray(release.assets)
-    ? release.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'))
-    : undefined;
+  if (!Array.isArray(release.assets)) return undefined;
+  // Prefer the known installer artifact name; a generic .exe match could
+  // pick up an uninstaller or helper binary shipped alongside it.
+  const exact = release.assets.find(
+    (a) => String(a?.name || '').toLowerCase() === 'quite.exe'
+  );
+  if (exact) return exact;
+  return release.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'));
 }
 
 /** Normalizes GitHub's release-asset digest and rejects missing/invalid values. */

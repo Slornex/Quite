@@ -187,11 +187,12 @@ ipcMain.handle('settings-save', async (event, payload: string) => {
   try {
     const settings = JSON.parse(payload);
     const migration = encryptEndpointKeys(settings);
-    const result = writeJsonFile(getSettingsPath(), settings);
-    if (!result.success) return result;
-    return migration.keysPersisted
-      ? result
-      : { success: false, error: 'API keys were not saved because OS secure storage is unavailable.' };
+    // Don't persist when key encryption failed: the payload now holds blanked
+    // apiKeys, and writing it would erase keys that are still intact on disk.
+    if (!migration.keysPersisted) {
+      return { success: false, error: 'API keys were not saved because OS secure storage is unavailable.' };
+    }
+    return writeJsonFile(getSettingsPath(), settings);
   } catch (err: any) {
     console.error('Error saving settings:', err);
     return { success: false, error: err.message };

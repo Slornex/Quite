@@ -16,9 +16,11 @@ Quite keeps an update recovery copy of its durable files beside the `userData` f
 
 ## Electron security boundaries
 
-- The renderer has Node integration disabled and context isolation enabled.
+- The renderer has Node integration disabled, context isolation enabled, and the sandbox enabled.
 - The preload exposes a limited `window.electronAPI` bridge rather than the full Electron API.
-- Packaged navigation is restricted to Quite's own `dist/index.html`; external HTTP(S) links open in the system browser.
+- Packaged builds ship a Content-Security-Policy (self scripts/styles, no objects or frames, connect-src limited to app origins and http(s) for user-configured AI endpoints).
+- The session denies all permission requests (notifications, media, devices, etc.) — the app needs none.
+- Packaged navigation is restricted to Quite's own `dist/index.html`; external HTTPS links and `mailto:` open in the system browser.
 - Privileged IPC handlers verify that requests come from Quite's top-level app frame.
 - The main-process AI proxy permits only configured provider origins and path prefixes, and rechecks redirect targets.
 

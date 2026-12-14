@@ -35,7 +35,10 @@ export function useUpdater() {
     const updater = window.electronAPI?.updater;
 
     const initVersion = async () => {
-      const currentVersion = updater ? await updater.getVersion().catch(() => __APP_VERSION__) : __APP_VERSION__;
+      // getVersion() resolves null for untrusted frames; never let that
+      // poison appVersion (compareVersions would crash on null).
+      const resolved = updater ? await updater.getVersion().catch(() => null) : null;
+      const currentVersion = resolved || __APP_VERSION__;
       if (!active) return;
       setAppVersion(currentVersion);
 
