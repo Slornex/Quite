@@ -311,7 +311,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const siblingInfo = useMemo(() => {
     const byParent = new Map<string, string[]>();
     for (const m of tree) {
-      const key = m.parentId ?? 'root';
+      // Same grouping rule as getSiblings(): parent + role, so unrelated
+      // root nodes don't display as variants of each other.
+      const key = `${m.parentId ?? 'root'}:${m.role}`;
       const group = byParent.get(key);
       if (group) group.push(m.id);
       else byParent.set(key, [m.id]);

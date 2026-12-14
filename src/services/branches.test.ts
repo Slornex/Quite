@@ -88,6 +88,14 @@ describe('getSiblings / deepestLeaf', () => {
     expect(sibs.map((s) => s.id)).toContain(sib.id);
   });
 
+  it('does not group unrelated roots of different roles as siblings', () => {
+    const u1 = msg('user', 'first');
+    const aOrphan = msg('assistant', 'orphan root');
+    const u2 = msg('user', 'edited first');
+    const sibs = getSiblings([u1, aOrphan, u2], u1.id);
+    expect(sibs.map((s) => s.id)).toEqual([u1.id, u2.id]);
+  });
+
   it('deepestLeaf follows the last child chain', () => {
     const { root, a1, messages } = linearTree();
     const leaf = deepestLeaf(messages, root.id);

@@ -917,13 +917,8 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       if (matchShortcut(e, searchShortcut)) {
         const el = searchInputRef.current;
         if (!el) return;
-        // Pressing again while focused drops focus (toggle), mirroring the
-        // chat composer's focus shortcut.
-        if (document.activeElement === el) {
-          e.preventDefault();
-          el.blur();
-          return;
-        }
+        // Typing inside any field (including this search box) must insert the
+        // character — the shortcut only fires from outside inputs.
         if (target?.closest('input, textarea, select, [contenteditable="true"]'))
           return;
         e.preventDefault();

@@ -1072,7 +1072,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     const targetMsg = conversationsRef.current
       .find((c) => c.id === activeId)
       ?.messages.find((m) => m.id === messageId);
-    if (targetMsg && isCompressionCheckpoint(targetMsg)) {
+    if (!targetMsg) return;
+    if (isCompressionCheckpoint(targetMsg)) {
       addToast('info', 'Compression checkpoints are permanent.');
       return;
     }

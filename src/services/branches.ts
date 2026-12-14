@@ -131,7 +131,9 @@ export function getSiblings(messages: ChatMessage[], id: string): ChatMessage[] 
   const node = messages.find((m) => m.id === id);
   if (!node) return [];
   const key = parentKey(node);
-  return messages.filter((m) => parentKey(m) === key);
+  // Role must match too: unrelated root nodes (parentId null, e.g. orphaned
+  // subtrees from repaired data) would otherwise all count as variants.
+  return messages.filter((m) => parentKey(m) === key && m.role === node.role);
 }
 
 /** Follows the newest child at every step down from `id`. */

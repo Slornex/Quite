@@ -243,9 +243,11 @@ export default function App() {
       }
 
       // Focus the message box (toggle in / out). Skipped while the map is
-      // open — its own search shortcut owns bare keys like "/" then.
+      // open — its own search shortcut owns bare keys like "/" then — and
+      // while the composer itself is focused, so "/" stays typeable.
       if (matchShortcut(e, sc.focusInput)) {
         if (typingElsewhere || diagramOpen) return;
+        if (target?.closest?.('[data-chat-input]')) return;
         const el = document.querySelector(
           '[data-chat-input]'
         ) as HTMLTextAreaElement | null;
