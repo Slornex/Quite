@@ -243,9 +243,11 @@ export default function App() {
       }
 
       // Focus the message box (toggle in / out). Skipped while the map is
-      // open — its own search shortcut owns bare keys like "/" then.
+      // open — its own search shortcut owns bare keys like "/" then — and
+      // while the composer itself is focused, so "/" stays typeable.
       if (matchShortcut(e, sc.focusInput)) {
         if (typingElsewhere || diagramOpen) return;
+        if (target?.closest?.('[data-chat-input]')) return;
         const el = document.querySelector(
           '[data-chat-input]'
         ) as HTMLTextAreaElement | null;
@@ -430,7 +432,8 @@ export default function App() {
     raf = requestAnimationFrame(loop);
 
     const onKey = (e: KeyboardEvent) => {
-      if (isSettingsOpen || diagramOpen) return;
+      // Don't scroll the chat out from under open pickers/modals.
+      if (isSettingsOpen || diagramOpen || modelMenuOpen || systemRoleMenuOpen || isModalOpen()) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -485,7 +488,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clear);
     };
-  }, [isSettingsOpen, diagramOpen]);
+  }, [isSettingsOpen, diagramOpen, modelMenuOpen, systemRoleMenuOpen]);
 
   // Hold the UI until the persisted db/settings finish loading — rendering
   // (or accepting input into) default state first would let pre-load actions

@@ -11,14 +11,16 @@ Quite keeps an update recovery copy of its durable files beside the `userData` f
 ## Where requests go
 
 - Chat prompts and conversation context are sent to the provider endpoint selected for that request. The provider handles those requests under its own policies.
-- Update checks use GitHub Releases. The fallback installer path checks the release asset's GitHub API SHA-256 digest before allowing the installer to run; a missing or mismatched digest prevents automatic installation.
+- Update checks use GitHub Releases. The fallback installer path checks the release asset's GitHub API SHA-256 digest before allowing the installer to run; a missing or mismatched digest prevents automatic installation. Installer downloads are restricted to official GitHub release asset URLs, and a verified installer launches silently on quit.
 - Quite does not require an account or sync chats to a Quite cloud service.
 
 ## Electron security boundaries
 
-- The renderer has Node integration disabled and context isolation enabled.
+- The renderer has Node integration disabled, context isolation enabled, and the sandbox enabled.
 - The preload exposes a limited `window.electronAPI` bridge rather than the full Electron API.
-- Packaged navigation is restricted to Quite's own `dist/index.html`; external HTTP(S) links open in the system browser.
+- Packaged builds ship a Content-Security-Policy (self scripts/styles, no objects or frames, connect-src limited to app origins and http(s) for user-configured AI endpoints).
+- The session denies all permission requests (notifications, media, devices, etc.) — the app needs none.
+- Packaged navigation is restricted to Quite's own `dist/index.html`; external HTTPS links and `mailto:` open in the system browser.
 - Privileged IPC handlers verify that requests come from Quite's top-level app frame.
 - The main-process AI proxy permits only configured provider origins and path prefixes, and rechecks redirect targets.
 

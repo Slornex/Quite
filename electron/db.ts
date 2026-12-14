@@ -22,39 +22,62 @@ function getSettingsPath(): string {
   return settingsPath;
 }
 
+interface DecryptedSecret {
+  plaintext: string;
+  reencrypted?: string;
+}
+
 // Helper to safely encrypt a secret string with OS keychain / DPAPI
-function encryptSecret(plaintext: string): string {
+async function encryptSecret(plaintext: string): Promise<string> {
   if (!plaintext) return '';
-  if (!safeStorage.isEncryptionAvailable()) {
+  const available = await safeStorage.isAsyncEncryptionAvailable().catch(() => false);
+  if (!available) {
     throw new Error('OS secure storage is unavailable; API keys cannot be saved safely.');
   }
   try {
-    const buffer = safeStorage.encryptString(plaintext);
+    const buffer = await safeStorage.encryptStringAsync(plaintext);
     return 'enc:' + buffer.toString('base64');
   } catch (err) {
-    console.error('safeStorage encryption failed:', err);
+    console.error('OS secure storage could not encrypt an API key:', err);
     throw new Error('OS secure storage could not encrypt the API key.');
   }
 }
 
 // Helper to safely decrypt a secret string
-function decryptSecret(cipherOrPlain: string): string {
-  if (!cipherOrPlain) return '';
-  if (cipherOrPlain.startsWith('enc:')) {
-    try {
-      if (safeStorage.isEncryptionAvailable()) {
-        const buffer = Buffer.from(cipherOrPlain.slice(4), 'base64');
-        return safeStorage.decryptString(buffer);
-      }
-    } catch (err) {
-      console.error('safeStorage decryption failed:', err);
-    }
-    console.error('An encrypted API key could not be opened because OS secure storage is unavailable.');
-    return '';
+async function decryptSecret(cipherOrPlain: string): Promise<DecryptedSecret> {
+  if (!cipherOrPlain) return { plaintext: '' };
+  if (!cipherOrPlain.startsWith('enc:')) {
+    // Plaintext is accepted only for legacy migration. All new writes go through
+    // safeStorage, and legacy values are encrypted or removed during load.
+    return { plaintext: cipherOrPlain };
   }
-  // Plaintext is accepted only for legacy migration. All new writes go through
-  // safeStorage, and legacy values are encrypted or removed during load.
-  return cipherOrPlain;
+
+  const available = await safeStorage.isAsyncEncryptionAvailable().catch(() => false);
+  if (!available) {
+    console.warn('OS secure storage is unavailable; encrypted API keys cannot be decrypted.');
+    return { plaintext: '' };
+  }
+
+  let plaintext: string;
+  let shouldReEncrypt = false;
+  try {
+    const buffer = Buffer.from(cipherOrPlain.slice(4), 'base64');
+    const decrypted = await safeStorage.decryptStringAsync(buffer);
+    plaintext = decrypted.result;
+    shouldReEncrypt = decrypted.shouldReEncrypt;
+  } catch (err) {
+    console.error('Could not decrypt an API key with OS secure storage:', err);
+    return { plaintext: '' };
+  }
+
+  if (!shouldReEncrypt) return { plaintext };
+
+  try {
+    return { plaintext, reencrypted: await encryptSecret(plaintext) };
+  } catch (err) {
+    console.warn('Could not re-encrypt an API key after OS key rotation:', err);
+    return { plaintext };
+  }
 }
 
 // Persistence storage IPC handler (Stores conversations, endpoints/keys, configurations safely)
@@ -68,19 +91,18 @@ ipcMain.handle('db-load', async (event) => {
     const data = fs.readFileSync(p, 'utf-8');
     const db = JSON.parse(data);
     if (db?.settings) {
-      const migratedDb = JSON.parse(JSON.stringify(db));
-      const migration = encryptEndpointKeys(migratedDb.settings);
-      if (migration.changed) {
-        const write = writeJsonFile(p, migratedDb);
+      const loaded = await loadEndpointKeys(db.settings);
+      if (loaded.changed) {
+        const write = writeJsonFile(p, { ...db, settings: loaded.persistedSettings });
         if (!write.success) {
-          console.error('Could not migrate legacy API keys from quite_db.json:', write.error);
+          console.error('Could not migrate API keys in quite_db.json:', write.error);
         }
-        if (!migration.keysPersisted) {
+        if (!loaded.keysPersisted) {
           console.warn('Legacy plaintext API keys were cleared from disk because secure storage is unavailable.');
         }
       }
+      db.settings = loaded.settings;
     }
-    decryptEndpointKeys(db?.settings);
     return db;
   } catch (err) {
     console.error('Error reading db:', err);
@@ -92,7 +114,7 @@ ipcMain.handle('db-save', async (event, payload: string) => {
   if (!isTrustedIpcEvent(event)) return { success: false, error: 'Untrusted app frame.' };
   try {
     const db = JSON.parse(payload);
-    const migration = encryptEndpointKeys(db?.settings);
+    const migration = await encryptEndpointKeys(db?.settings);
 
     const securePayload = JSON.stringify(db, null, 2);
     const p = getDbPath();
@@ -135,16 +157,53 @@ function writeJsonFile(p: string, data: unknown): { success: boolean; error?: st
   }
 }
 
-function decryptEndpointKeys(settings: any) {
-  if (settings && Array.isArray(settings.endpoints)) {
-    for (const ep of settings.endpoints) {
-      if (ep && ep.apiKey) ep.apiKey = decryptSecret(ep.apiKey);
-    }
-  }
-  return settings;
+interface EndpointKeysLoadResult {
+  settings: any;
+  persistedSettings: any;
+  changed: boolean;
+  keysPersisted: boolean;
 }
 
-function encryptEndpointKeys(settings: any) {
+async function loadEndpointKeys(settings: any): Promise<EndpointKeysLoadResult> {
+  if (!settings || !Array.isArray(settings.endpoints)) {
+    return { settings, persistedSettings: settings, changed: false, keysPersisted: true };
+  }
+
+  const decryptedSettings = JSON.parse(JSON.stringify(settings));
+  const persistedSettings = JSON.parse(JSON.stringify(settings));
+  let changed = false;
+  let keysPersisted = true;
+
+  for (let i = 0; i < decryptedSettings.endpoints.length; i++) {
+    const ep = decryptedSettings.endpoints[i];
+    const persistedEp = persistedSettings.endpoints[i];
+    if (!ep || typeof ep.apiKey !== 'string' || !ep.apiKey) continue;
+
+    if (ep.apiKey.startsWith('enc:')) {
+      const decrypted = await decryptSecret(ep.apiKey);
+      ep.apiKey = decrypted.plaintext;
+      if (decrypted.reencrypted) {
+        persistedEp.apiKey = decrypted.reencrypted;
+        changed = true;
+      }
+      continue;
+    }
+
+    try {
+      persistedEp.apiKey = await encryptSecret(ep.apiKey);
+      changed = true;
+    } catch {
+      // Never preserve plaintext when the OS key store is unavailable.
+      persistedEp.apiKey = '';
+      keysPersisted = false;
+      changed = true;
+    }
+  }
+
+  return { settings: decryptedSettings, persistedSettings, changed, keysPersisted };
+}
+
+async function encryptEndpointKeys(settings: any) {
   let keysPersisted = true;
   let changed = false;
   if (settings && Array.isArray(settings.endpoints)) {
@@ -152,7 +211,7 @@ function encryptEndpointKeys(settings: any) {
       if (!ep || typeof ep.apiKey !== 'string' || !ep.apiKey || ep.apiKey.startsWith('enc:')) continue;
       changed = true;
       try {
-        ep.apiKey = encryptSecret(ep.apiKey);
+        ep.apiKey = await encryptSecret(ep.apiKey);
       } catch {
         // Never preserve plaintext when the OS key store is unavailable.
         ep.apiKey = '';
@@ -168,30 +227,30 @@ ipcMain.handle('settings-load', async (event) => {
   const raw = readJsonFile(getSettingsPath());
   if (!raw) return null;
 
-  const migrated = JSON.parse(JSON.stringify(raw));
-  const migration = encryptEndpointKeys(migrated);
-  if (migration.changed) {
-    const write = writeJsonFile(getSettingsPath(), migrated);
+  const loaded = await loadEndpointKeys(raw);
+  if (loaded.changed) {
+    const write = writeJsonFile(getSettingsPath(), loaded.persistedSettings);
     if (!write.success) {
-      console.error('Could not migrate legacy plaintext API keys from settings.json:', write.error);
+      console.error('Could not migrate API keys in settings.json:', write.error);
     }
-    if (!migration.keysPersisted) {
+    if (!loaded.keysPersisted) {
       console.warn('Legacy plaintext API keys were cleared from disk because secure storage is unavailable.');
     }
   }
-  return decryptEndpointKeys(raw);
+  return loaded.settings;
 });
 
 ipcMain.handle('settings-save', async (event, payload: string) => {
   if (!isTrustedIpcEvent(event)) return { success: false, error: 'Untrusted app frame.' };
   try {
     const settings = JSON.parse(payload);
-    const migration = encryptEndpointKeys(settings);
-    const result = writeJsonFile(getSettingsPath(), settings);
-    if (!result.success) return result;
-    return migration.keysPersisted
-      ? result
-      : { success: false, error: 'API keys were not saved because OS secure storage is unavailable.' };
+    const migration = await encryptEndpointKeys(settings);
+    // Don't persist when key encryption failed: the payload now holds blanked
+    // apiKeys, and writing it would erase keys that are still intact on disk.
+    if (!migration.keysPersisted) {
+      return { success: false, error: 'API keys were not saved because OS secure storage is unavailable.' };
+    }
+    return writeJsonFile(getSettingsPath(), settings);
   } catch (err: any) {
     console.error('Error saving settings:', err);
     return { success: false, error: err.message };

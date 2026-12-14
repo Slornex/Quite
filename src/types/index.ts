@@ -237,10 +237,10 @@ export interface ElectronAPI {
   /** Show/hide the Windows title bar overlay (min/max/close buttons). */
   setTitleBarOverlay?: (visible: boolean) => void;
   updater?: {
-    getVersion: () => Promise<string>;
+    getVersion: () => Promise<string | null>;
     checkForUpdates: (silent?: boolean) => Promise<{ ok: boolean; error?: string }>;
     downloadUpdate: () => Promise<{ ok: boolean; error?: string; openedExternal?: boolean }>;
-    installUpdate: () => Promise<void>;
+    installUpdate: () => Promise<{ ok: boolean; error?: string } | undefined>;
     onEvent: (handler: (event: UpdaterEvent) => void) => () => void;
   };
   platform?: string;

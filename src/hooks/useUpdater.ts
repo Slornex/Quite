@@ -35,7 +35,10 @@ export function useUpdater() {
     const updater = window.electronAPI?.updater;
 
     const initVersion = async () => {
-      const currentVersion = updater ? await updater.getVersion().catch(() => __APP_VERSION__) : __APP_VERSION__;
+      // getVersion() resolves null for untrusted frames; never let that
+      // poison appVersion (compareVersions would crash on null).
+      const resolved = updater ? await updater.getVersion().catch(() => null) : null;
+      const currentVersion = resolved || __APP_VERSION__;
       if (!active) return;
       setAppVersion(currentVersion);
 
@@ -120,7 +123,17 @@ export function useUpdater() {
     setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
 
     if (window.electronAPI?.updater) {
-      await window.electronAPI.updater.checkForUpdates(false);
+      const res = await window.electronAPI.updater.checkForUpdates(false);
+      // An overlapping check returns { ok:false } without emitting an event;
+      // without this the optimistic 'checking' status could stick forever
+      // (e.g. when the in-flight check was the silent startup one).
+      if (res && !res.ok) {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: res.error || 'An update check is already in progress.',
+        }));
+      }
       return;
     }
 

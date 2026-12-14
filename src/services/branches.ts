@@ -19,10 +19,10 @@ export function isCompressionCheckpoint(m: ChatMessage): boolean {
  * Rough token estimate (~4 chars per token + per-message overhead) used for
  * context-budget awareness and optional auto-compression.
  */
-export function estimateTokens(messages: ChatMessage[]): number {
-  let chars = 0;
+export function estimateTokens(messages: ChatMessage[], systemPrompt?: string): number {
+  let chars = systemPrompt?.length ?? 0;
   for (const m of messages) {
-    chars += (m.content?.length ?? 0) + 16;
+    chars += (m.content?.length ?? 0) + (m.thinkingContent?.length ?? 0) + 16;
   }
   return Math.ceil(chars / 4);
 }
@@ -131,7 +131,9 @@ export function getSiblings(messages: ChatMessage[], id: string): ChatMessage[] 
   const node = messages.find((m) => m.id === id);
   if (!node) return [];
   const key = parentKey(node);
-  return messages.filter((m) => parentKey(m) === key);
+  // Role must match too: unrelated root nodes (parentId null, e.g. orphaned
+  // subtrees from repaired data) would otherwise all count as variants.
+  return messages.filter((m) => parentKey(m) === key && m.role === node.role);
 }
 
 /** Follows the newest child at every step down from `id`. */

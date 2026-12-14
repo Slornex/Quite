@@ -36,8 +36,10 @@ export const ShortcutRecorder: React.FC<ShortcutRecorderProps> = ({
       if (e.key === 'Enter' || e.key === ' ') {
         // Confirm only when the captured combo is conflict-free; with a
         // conflict, swallow the key so it isn't recorded as a new binding.
+        // With no combo yet, swallow it too — otherwise Enter/Space would
+        // be captured as the binding itself.
         if (combo && !conflictLabel) onConfirm(combo);
-        else if (combo) return;
+        return;
       }
       const c = comboFromEvent(e);
       if (c) setCombo(c);

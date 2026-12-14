@@ -32,6 +32,9 @@ export async function fetchLatestRelease(): Promise<GitHubRelease | null> {
   try {
     const res = await fetch(GITHUB_LATEST_RELEASE_URL, {
       headers: { Accept: 'application/vnd.github+json' },
+      // A hung connection must not stall callers indefinitely — in the main
+      // process it would hold the updater's checkInFlight guard for minutes.
+      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) return null;
     return (await res.json()) as GitHubRelease;
@@ -44,9 +47,14 @@ export async function fetchLatestRelease(): Promise<GitHubRelease | null> {
 export function findWindowsAsset(
   release: GitHubRelease
 ): { name?: string; browser_download_url?: string; digest?: string | null } | undefined {
-  return Array.isArray(release.assets)
-    ? release.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'))
-    : undefined;
+  if (!Array.isArray(release.assets)) return undefined;
+  // Prefer the known installer artifact name; a generic .exe match could
+  // pick up an uninstaller or helper binary shipped alongside it.
+  const exact = release.assets.find(
+    (a) => String(a?.name || '').toLowerCase() === 'quite.exe'
+  );
+  if (exact) return exact;
+  return release.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'));
 }
 
 /** Normalizes GitHub's release-asset digest and rejects missing/invalid values. */

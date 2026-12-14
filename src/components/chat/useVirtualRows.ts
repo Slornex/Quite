@@ -98,6 +98,21 @@ export function useVirtualRows<T extends VirtualItem>(
     keysRef.current = items;
     offsetsRef.current = offsets;
     indexRef.current = indexMap;
+    // Drop cached measurements for keys that left the list (e.g. switching
+    // conversations) so the maps don't accumulate stale entries forever.
+    const live = new Set(items.map((i) => i.key));
+    for (const key of heightsRef.current.keys()) {
+      if (!live.has(key)) heightsRef.current.delete(key);
+    }
+    for (const key of cbCacheRef.current.keys()) {
+      if (!live.has(key)) cbCacheRef.current.delete(key);
+    }
+    for (const [key, el] of elsRef.current) {
+      if (!live.has(key)) {
+        roRef.current?.unobserve(el);
+        elsRef.current.delete(key);
+      }
+    }
     updateRange();
   }, [items, offsets, indexMap, updateRange]);
 

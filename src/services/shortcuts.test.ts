@@ -71,8 +71,22 @@ describe('matchShortcut', () => {
     expect(
       matchShortcut(keyEvent('Alt', { code: 'AltRight' }), 'RightAlt')
     ).toBe(true);
+    // Browsers report altKey=true on the Alt key's own keydown.
     expect(
-      matchShortcut(keyEvent('Alt', { code: 'AltRight', ctrlKey: true }), 'RightAlt')
+      matchShortcut(keyEvent('Alt', { code: 'AltRight', altKey: true }), 'RightAlt')
+    ).toBe(true);
+    expect(
+      matchShortcut(keyEvent('Alt', { code: 'AltLeft', altKey: true }), 'LeftAlt')
+    ).toBe(true);
+    // AltGr arrives as Ctrl+Alt and must not match.
+    expect(
+      matchShortcut(
+        keyEvent('Alt', { code: 'AltRight', ctrlKey: true, altKey: true }),
+        'RightAlt'
+      )
+    ).toBe(false);
+    expect(
+      matchShortcut(keyEvent('Alt', { code: 'AltRight', shiftKey: true }), 'RightAlt')
     ).toBe(false);
   });
 });

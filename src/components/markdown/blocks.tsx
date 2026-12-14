@@ -226,6 +226,14 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
     /^\s*\d+\.\s+/.test(line) ||
     /^\s*([-*_])\1{2,}\s*$/.test(line);
 
+  // A table can start on the line after a paragraph with no blank line
+  // between them — same predicate the table branch uses below.
+  const isTableStart = (idx: number) =>
+    lines[idx].includes('|') &&
+    idx + 1 < lines.length &&
+    lines[idx + 1].includes('-') &&
+    /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[idx + 1]);
+
   while (i < lines.length) {
     const line = lines[i];
 
@@ -404,7 +412,7 @@ export function renderBlocks(src: string, streaming = false): React.ReactNode[] 
     // Paragraph
     const para: string[] = [line];
     i++;
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i])) {
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i]) && !isTableStart(i)) {
       para.push(lines[i]);
       i++;
     }

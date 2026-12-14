@@ -1,10 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import './db'; // registers db-load / db-save IPC handlers
 import './ai'; // registers ai:request / ai:start / ai:abort IPC handlers
-import { initUpdater } from './updater';
+import { initUpdater, installFallbackUpdateOnQuit } from './updater';
 import { backupUserDataForUpdate, recoverUserDataAfterUpdate } from './userDataRecovery';
 import { isTrustedAppUrl, isTrustedIpcEvent } from './security';
 
@@ -105,6 +105,9 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
+      // The preload only uses electron + process and is emitted as CJS, so
+      // the sandboxed renderer stays fully functional with fewer privileges.
+      sandbox: true,
     },
   });
 
@@ -112,7 +115,7 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      if (parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
         void shell.openExternal(url);
       }
     } catch {
@@ -128,7 +131,7 @@ function createWindow() {
     event.preventDefault();
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      if (parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
         void shell.openExternal(url);
       }
     } catch {
@@ -357,7 +360,7 @@ ipcMain.handle('app:open-external', async (event, url: string) => {
   if (!isTrustedIpcEvent(event)) return;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    if (parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
       await shell.openExternal(url);
     }
   } catch (err) {
@@ -378,6 +381,12 @@ if (!gotLock) {
   });
 
   app.whenReady().then(() => {
+    // Electron approves every permission request by default; the app needs
+    // none (no notifications, media, serial, HID, etc.).
+    const denyPermission = (_wc: Electron.WebContents, _permission: string, callback: (allowed: boolean) => void) => callback(false);
+    session.defaultSession.setPermissionRequestHandler(denyPermission);
+    session.defaultSession.setPermissionCheckHandler(() => false);
+
     const recovery = recoverUserDataAfterUpdate();
     if (!recovery.success) {
       dialog.showErrorBox(
@@ -399,6 +408,9 @@ if (!gotLock) {
 }
 
 app.on('will-quit', () => {
+  // A downloaded fallback installer applies on quit, matching
+  // autoUpdater's autoInstallOnAppQuit behavior.
+  installFallbackUpdateOnQuit();
   if (!app.isPackaged) return;
   const backup = backupUserDataForUpdate();
   if (!backup.success) {

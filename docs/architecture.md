@@ -16,8 +16,11 @@ Quite/
 ├── build/                  # Windows installer assets (icon.ico, icon.png, installer.nsh)
 ├── docs/                   # Project documentation
 ├── electron/
-│   ├── main.ts             # Main process: window lifecycle, IPC handlers, safeStorage encryption
+│   ├── main.ts             # Main process: window lifecycle, IPC handlers
 │   ├── security.ts         # Trusted app URL and main-frame IPC checks
+│   ├── db.ts               # quite_db.json / settings.json persistence + safeStorage
+│   ├── ai.ts               # HTTP proxy + SSE streaming for AI endpoints
+│   ├── updater.ts          # electron-updater + GitHub Releases fallback
 │   ├── userDataRecovery.ts # Backup and restore around updates
 │   └── preload.ts          # Context-isolated preload bridge exposing window.electronAPI
 ├── public/                 # Static assets (logo.svg, icon.ico, icon.png)
@@ -47,7 +50,7 @@ Quite/
 
 ## Process Communication (IPC)
 
-The renderer process runs with `contextIsolation: true` and `nodeIntegration: false`. All privileged operations go through `electron/preload.ts`:
+The renderer process runs with `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`. All privileged operations go through `electron/preload.ts`:
 
 - `dbLoad` / `dbSave` — Reads and writes conversation JSON in Electron's `userData` directory; only API-key values are encrypted.
 - Window controls & app lifecycle events handled in `electron/main.ts`.

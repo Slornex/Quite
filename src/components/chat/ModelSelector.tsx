@@ -53,6 +53,18 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
     g.models.map((m) => ({ ...m, endpointId: g.endpointId, provider: g.provider }))
   );
 
+  // Flat index of each group's first model — lets rows compute their index
+  // in O(1) instead of findIndex per row, and keeps duplicate model ids
+  // under one endpoint individually highlightable.
+  const groupOffsets: number[] = [];
+  {
+    let offset = 0;
+    for (const g of visibleGroups) {
+      groupOffsets.push(offset);
+      offset += g.models.length;
+    }
+  }
+
   // Plain function (not memoized): the nav hook's handlers are recreated
   // each render, so this always sees the latest flatModels.
   const pickModel = (index: number) => {
@@ -123,13 +135,13 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
             {visibleGroups.length === 0 ? (
               <div className="px-3 py-3 text-center text-xs text-th-muted">No models found</div>
             ) : (
-              visibleGroups.map((g) => (
+              visibleGroups.map((g, gi) => (
                 <div key={g.endpointId} className="py-0.5">
                   <div className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-th-faint select-none">
                     {g.provider}
                   </div>
                   {g.models.map((m, i) => {
-                    const flatIndex = flatModels.findIndex((fm) => fm.id === m.id && fm.endpointId === g.endpointId);
+                    const flatIndex = groupOffsets[gi] + i;
                     const isHighlighted = flatIndex === highlightedIndex;
                     return (
                       <button

@@ -57,8 +57,20 @@ let updaterState: UpdaterSessionState = {
   version: app.getVersion(),
   notes: '',
 };
+const IDLE_UPDATER_STATE: UpdaterSessionState = {
+  mode: null,
+  version: app.getVersion(),
+  notes: '',
+};
 let isCheckingSilently = false;
 let suppressAutoUpdaterError = false;
+let checkInFlight = false;
+let downloadInFlight = false;
+let installInFlight = false;
+let silentCheckScheduled = false;
+// Set once the verified fallback installer has been launched so quit-time
+// and manual install paths can't spawn it twice.
+let fallbackInstallLaunched = false;
 let getMainWindow: () => BrowserWindow | null = () => null;
 
 function sendUpdaterEvent(payload: UpdaterEventPayload) {
@@ -109,6 +121,9 @@ autoUpdater.on('update-available', (info) => {
 });
 
 autoUpdater.on('update-not-available', (info) => {
+  // Clear any previously seen update so updater:download can't act on a
+  // release that is no longer offered.
+  updaterState = { ...IDLE_UPDATER_STATE };
   if (!isCheckingSilently) {
     sendUpdaterEvent({
       type: 'not-available',
@@ -128,7 +143,9 @@ autoUpdater.on('download-progress', (progress) => {
 });
 
 autoUpdater.on('update-downloaded', (info) => {
-  const notes = normalizeReleaseNotes(info.releaseNotes) || updaterState.notes;
+  const notes = info.releaseNotes
+    ? normalizeReleaseNotes(info.releaseNotes)
+    : updaterState.notes || 'No release notes provided.';
   updaterState = {
     ...updaterState,
     mode: 'auto',
@@ -151,6 +168,29 @@ autoUpdater.on('error', (err) => {
   });
 });
 
+/**
+ * When a re-check finds the same fallback version still available, keep the
+ * already-downloaded (hash-verified) installer instead of forgetting it —
+ * dropping the path would break Install-on-Quit and force a ~100 MB refetch.
+ * The digest must match too: a same-version re-release could ship a different
+ * binary, and the cached file was verified against the old digest.
+ */
+function carryOverVerifiedDownload(next: UpdaterSessionState): UpdaterSessionState {
+  const prev = updaterState;
+  if (
+    prev.mode === 'fallback' &&
+    next.mode === 'fallback' &&
+    prev.version === next.version &&
+    prev.downloadedFilePath &&
+    prev.downloadSha256 &&
+    prev.downloadSha256 === next.downloadSha256 &&
+    fs.existsSync(prev.downloadedFilePath)
+  ) {
+    return { ...next, downloadedFilePath: prev.downloadedFilePath };
+  }
+  return next;
+}
+
 async function checkGithubFallback(silent: boolean) {
   if (!silent) sendUpdaterEvent({ type: 'checking' });
   const release = await fetchLatestRelease();
@@ -163,6 +203,7 @@ async function checkGithubFallback(silent: boolean) {
   const current = app.getVersion();
 
   if (!cleanLatest || compareVersions(cleanLatest, current) <= 0) {
+    updaterState = { ...IDLE_UPDATER_STATE };
     if (!silent) {
       sendUpdaterEvent({ type: 'not-available', version: current });
     }
@@ -178,7 +219,7 @@ async function checkGithubFallback(silent: boolean) {
   // one the UI routes the user to the release page instead.
   const downloadUrl = installerAvailable ? exeAsset?.browser_download_url : undefined;
 
-  updaterState = {
+  updaterState = carryOverVerifiedDownload({
     mode: 'fallback',
     version: cleanLatest,
     notes,
@@ -186,7 +227,7 @@ async function checkGithubFallback(silent: boolean) {
     releaseUrl,
     installerAvailable,
     downloadSha256: expectedSha256,
-  };
+  });
 
   sendUpdaterEvent({
     type: 'available',
@@ -201,6 +242,12 @@ async function checkGithubFallback(silent: boolean) {
 }
 
 async function runUpdateCheck(silent: boolean) {
+  if (checkInFlight) {
+    return silent
+      ? { ok: true }
+      : { ok: false, error: 'An update check is already in progress.' };
+  }
+  checkInFlight = true;
   isCheckingSilently = silent;
   try {
     if (app.isPackaged) {
@@ -239,6 +286,7 @@ async function runUpdateCheck(silent: boolean) {
     return { ok: false, error: message };
   } finally {
     isCheckingSilently = false;
+    checkInFlight = false;
   }
 }
 
@@ -253,6 +301,12 @@ ipcMain.handle('updater:check', async (event, silent = false) => {
 
 ipcMain.handle('updater:download', async (event) => {
   if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
+  // Two overlapping calls (UpdateModal + SettingsModal) would pipeline two
+  // streams into the same temp file and corrupt the installer.
+  if (downloadInFlight) {
+    return { ok: false, error: 'An update download is already in progress.' };
+  }
+  downloadInFlight = true;
   try {
     if (updaterState.mode === 'auto') {
       await autoUpdater.downloadUpdate();
@@ -260,6 +314,20 @@ ipcMain.handle('updater:download', async (event) => {
     }
 
     if (updaterState.mode === 'fallback') {
+      // Already fetched and hash-verified: don't download it again.
+      if (
+        updaterState.downloadedFilePath &&
+        fs.existsSync(updaterState.downloadedFilePath)
+      ) {
+        sendUpdaterEvent({
+          type: 'downloaded',
+          version: updaterState.version,
+          notes: updaterState.notes,
+          mode: 'fallback',
+        });
+        return { ok: true };
+      }
+
       // No installer asset on the release: send the user to the release page.
       const manualUrl = updaterState.releaseUrl || updaterState.downloadUrl;
       if (!updaterState.installerAvailable || !updaterState.downloadUrl) {
@@ -287,7 +355,11 @@ ipcMain.handle('updater:download', async (event) => {
         throw new Error('The update installer URL is not an official Quite GitHub release asset.');
       }
 
-      const res = await fetch(updaterState.downloadUrl);
+      const res = await fetch(updaterState.downloadUrl, {
+        // Generous ceiling so a stalled connection can't hang the download
+        // forever; ~100 MB installers need well under this on slow links.
+        signal: AbortSignal.timeout(10 * 60 * 1000),
+      });
       if (!res.ok || !res.body) {
         throw new Error(`Failed to download update (${res.status})`);
       }
@@ -352,33 +424,98 @@ ipcMain.handle('updater:download', async (event) => {
     const message = err?.message || 'Failed to download update.';
     sendUpdaterEvent({ type: 'error', message });
     return { ok: false, error: message };
+  } finally {
+    downloadInFlight = false;
   }
 });
 
+/**
+ * Launches the verified fallback installer (silent NSIS) exactly once.
+ * Used by the manual install path and by the quit-time hook so a downloaded
+ * fallback update installs on app quit like autoUpdater's own downloads do.
+ */
+function launchFallbackInstaller(): boolean {
+  if (fallbackInstallLaunched) return false;
+  const installerPath = updaterState.downloadedFilePath;
+  if (updaterState.mode !== 'fallback' || !installerPath || !fs.existsSync(installerPath)) {
+    return false;
+  }
+  fallbackInstallLaunched = true;
+  try {
+    // Run the NSIS installer silently: /S skips the wizard, customInit in
+    // installer.nsh restores $INSTDIR from the registry (current install
+    // path), and the clean-install page never runs so user data survives.
+    const child = spawn(installerPath, ['/S'], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    // Without a listener an async spawn failure (e.g. the temp file was
+    // cleaned up) surfaces as an uncaught 'error' event in the main process.
+    child.on('error', (err) => {
+      console.error('Could not launch the downloaded update installer:', err);
+    });
+    child.unref();
+    return true;
+  } catch (err) {
+    console.error('Could not launch the downloaded update installer:', err);
+    return false;
+  }
+}
+
+/**
+ * Quit-time hook: if a verified fallback installer is waiting, run it so the
+ * update applies on quit — matching autoUpdater's autoInstallOnAppQuit.
+ */
+export function installFallbackUpdateOnQuit() {
+  if (!app.isPackaged) return;
+  launchFallbackInstaller();
+}
+
 ipcMain.handle('updater:install', async (event) => {
-  if (!isTrustedIpcEvent(event)) return;
+  if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
+  // A double-click would otherwise run the backup twice and make the second
+  // fallback launch report "installer no longer available".
+  if (installInFlight) return { ok: true };
+  installInFlight = true;
+  try {
+    return await installUpdateInternal();
+  } finally {
+    installInFlight = false;
+  }
+});
+
+async function installUpdateInternal(): Promise<{ ok: boolean; error?: string }> {
   const backup = backupUserDataForUpdate();
   if (!backup.success) {
     const message = `Update paused because Quite could not protect your saved data: ${backup.error || 'backup failed.'}`;
     sendUpdaterEvent({ type: 'error', message });
-    return;
+    return { ok: false, error: message };
   }
 
   if (updaterState.mode === 'auto') {
-    autoUpdater.quitAndInstall(false, true);
-    return;
+    try {
+      autoUpdater.quitAndInstall(false, true);
+      return { ok: true };
+    } catch (err: any) {
+      const message = err?.message || 'No downloaded update is ready to install.';
+      sendUpdaterEvent({ type: 'error', message });
+      return { ok: false, error: message };
+    }
   }
-  if (updaterState.mode === 'fallback' && updaterState.downloadedFilePath) {
-    // Run the NSIS installer silently: /S skips the wizard, customInit in
-    // installer.nsh restores $INSTDIR from the registry (current install
-    // path), and the clean-install page never runs so user data survives.
-    spawn(updaterState.downloadedFilePath, ['/S'], {
-      detached: true,
-      stdio: 'ignore',
-    }).unref();
-    app.quit();
+  if (updaterState.mode === 'fallback') {
+    if (launchFallbackInstaller()) {
+      app.quit();
+      return { ok: true };
+    }
+    const message = 'The downloaded installer is no longer available. Please download the update again.';
+    sendUpdaterEvent({ type: 'error', message });
+    return { ok: false, error: message };
   }
-});
+
+  const message = 'No update is ready to install.';
+  sendUpdaterEvent({ type: 'error', message });
+  return { ok: false, error: message };
+}
 
 /**
  * Wires the updater IPC + listeners and schedules the silent startup check.
@@ -387,7 +524,10 @@ ipcMain.handle('updater:install', async (event) => {
 export function initUpdater(windowGetter: () => BrowserWindow | null) {
   getMainWindow = windowGetter;
 
-  if (app.isPackaged) {
+  // The silent startup check is scheduled once per process; createWindow()
+  // can run again on macOS 'activate' and must not stack duplicate checks.
+  if (app.isPackaged && !silentCheckScheduled) {
+    silentCheckScheduled = true;
     setTimeout(() => {
       void runUpdateCheck(true);
     }, 3500);
