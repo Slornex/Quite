@@ -37,4 +37,4 @@ Choose from seven theme families with dark and light variants, or select **OLED 
 
 ## Updates
 
-Quite checks for updates on startup and from **Settings → About**. Downloads require user confirmation. If an installer cannot be verified automatically, Quite opens the GitHub release page instead. See [Development & Building](./development.md) for release artifact details.
+Quite checks for updates on startup and from **Settings → About**. Downloads require user confirmation. A verified fallback installer applies automatically on quit; the update dialog also offers an explicit **Install on Quit** option. If an installer cannot be verified automatically, Quite opens the GitHub release page instead. See [Development & Building](./development.md) for release artifact details.

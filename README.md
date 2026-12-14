@@ -85,7 +85,7 @@ Quite is an Electron app with three layers:
 └─────────────────────────────────────────────────┘
 ```
 
-The renderer runs with Node integration disabled and context isolation enabled. Privileged work goes through the narrow `window.electronAPI` bridge exposed by `electron/preload.ts`; the main process checks the trusted app frame before handling IPC.
+The renderer runs with Node integration disabled, context isolation enabled, and the sandbox enabled. Privileged work goes through the narrow `window.electronAPI` bridge exposed by `electron/preload.ts`; the main process checks the trusted app frame before handling IPC.
 
 ### Why the proxy lives in the main process
 
@@ -215,14 +215,14 @@ This keeps the bundle small and guarantees output matches the theme system.
 `electron/updater.ts` runs a dual-path pipeline:
 
 1. **Packaged app** — `autoUpdater` (electron-updater) checks `latest.yml` on launch (silent, 3.5 s delay) and on demand. `autoDownload = false` so the user confirms; `autoInstallOnAppQuit = true`.
-2. **Fallback** — if the electron-updater check fails, `checkGithubFallback()` queries GitHub Releases, compares versions, and streams the `.exe` with progress updates. It requires a valid SHA-256 asset digest from GitHub and deletes the download if its hash does not match; without a digest, it opens the release page instead of running the installer.
-3. **UI** — `src/components/update/UpdateModal.tsx` and `AboutTab` show checking, download, and install states. Both install paths back up persisted data before installation.
+2. **Fallback** — if the electron-updater check fails, `checkGithubFallback()` queries GitHub Releases, compares versions, and streams the `.exe` with progress updates. Downloads are restricted to official GitHub release asset URLs and require a valid SHA-256 asset digest; a missing or mismatched digest deletes the download and opens the release page instead. A verified installer applies automatically on quit, matching `autoInstallOnAppQuit`.
+3. **UI** — `src/components/update/UpdateModal.tsx` and `AboutTab` show checking, download, and install states (including an explicit "Install on Quit" option). Both install paths back up persisted data before installation.
 
 Dev builds skip `autoUpdater` entirely and use the GitHub fallback directly.
 
 ## Security model
 
-- **Context isolation + no Node integration** in the renderer; production navigation is limited to the app page and privileged IPC checks its top-level frame.
+- **Sandboxed renderer** — Node integration disabled, context isolation enabled, and `sandbox: true`; packaged builds ship a Content-Security-Policy and deny all permission requests (notifications, media, devices).
 - **`safeStorage` encryption** for API keys at rest (`enc:` prefix in `settings.json`); keys are not stored in plaintext when secure storage is unavailable.
 - **No telemetry** — the app only talks to the AI endpoints you configure and (for updates) GitHub.
 - **External links** are forced through `shell.openExternal`; `window.open` is denied in `electron/main.ts`.
