@@ -65,6 +65,8 @@ const IDLE_UPDATER_STATE: UpdaterSessionState = {
 let isCheckingSilently = false;
 let suppressAutoUpdaterError = false;
 let checkInFlight = false;
+let downloadInFlight = false;
+let installInFlight = false;
 let silentCheckScheduled = false;
 // Set once the verified fallback installer has been launched so quit-time
 // and manual install paths can't spawn it twice.
@@ -166,6 +168,29 @@ autoUpdater.on('error', (err) => {
   });
 });
 
+/**
+ * When a re-check finds the same fallback version still available, keep the
+ * already-downloaded (hash-verified) installer instead of forgetting it —
+ * dropping the path would break Install-on-Quit and force a ~100 MB refetch.
+ * The digest must match too: a same-version re-release could ship a different
+ * binary, and the cached file was verified against the old digest.
+ */
+function carryOverVerifiedDownload(next: UpdaterSessionState): UpdaterSessionState {
+  const prev = updaterState;
+  if (
+    prev.mode === 'fallback' &&
+    next.mode === 'fallback' &&
+    prev.version === next.version &&
+    prev.downloadedFilePath &&
+    prev.downloadSha256 &&
+    prev.downloadSha256 === next.downloadSha256 &&
+    fs.existsSync(prev.downloadedFilePath)
+  ) {
+    return { ...next, downloadedFilePath: prev.downloadedFilePath };
+  }
+  return next;
+}
+
 async function checkGithubFallback(silent: boolean) {
   if (!silent) sendUpdaterEvent({ type: 'checking' });
   const release = await fetchLatestRelease();
@@ -194,7 +219,7 @@ async function checkGithubFallback(silent: boolean) {
   // one the UI routes the user to the release page instead.
   const downloadUrl = installerAvailable ? exeAsset?.browser_download_url : undefined;
 
-  updaterState = {
+  updaterState = carryOverVerifiedDownload({
     mode: 'fallback',
     version: cleanLatest,
     notes,
@@ -202,7 +227,7 @@ async function checkGithubFallback(silent: boolean) {
     releaseUrl,
     installerAvailable,
     downloadSha256: expectedSha256,
-  };
+  });
 
   sendUpdaterEvent({
     type: 'available',
@@ -276,6 +301,12 @@ ipcMain.handle('updater:check', async (event, silent = false) => {
 
 ipcMain.handle('updater:download', async (event) => {
   if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
+  // Two overlapping calls (UpdateModal + SettingsModal) would pipeline two
+  // streams into the same temp file and corrupt the installer.
+  if (downloadInFlight) {
+    return { ok: false, error: 'An update download is already in progress.' };
+  }
+  downloadInFlight = true;
   try {
     if (updaterState.mode === 'auto') {
       await autoUpdater.downloadUpdate();
@@ -393,6 +424,8 @@ ipcMain.handle('updater:download', async (event) => {
     const message = err?.message || 'Failed to download update.';
     sendUpdaterEvent({ type: 'error', message });
     return { ok: false, error: message };
+  } finally {
+    downloadInFlight = false;
   }
 });
 
@@ -440,6 +473,18 @@ export function installFallbackUpdateOnQuit() {
 
 ipcMain.handle('updater:install', async (event) => {
   if (!isTrustedIpcEvent(event)) return { ok: false, error: 'Untrusted app frame.' };
+  // A double-click would otherwise run the backup twice and make the second
+  // fallback launch report "installer no longer available".
+  if (installInFlight) return { ok: true };
+  installInFlight = true;
+  try {
+    return await installUpdateInternal();
+  } finally {
+    installInFlight = false;
+  }
+});
+
+async function installUpdateInternal(): Promise<{ ok: boolean; error?: string }> {
   const backup = backupUserDataForUpdate();
   if (!backup.success) {
     const message = `Update paused because Quite could not protect your saved data: ${backup.error || 'backup failed.'}`;
@@ -470,7 +515,7 @@ ipcMain.handle('updater:install', async (event) => {
   const message = 'No update is ready to install.';
   sendUpdaterEvent({ type: 'error', message });
   return { ok: false, error: message };
-});
+}
 
 /**
  * Wires the updater IPC + listeners and schedules the silent startup check.

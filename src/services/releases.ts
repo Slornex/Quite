@@ -32,6 +32,9 @@ export async function fetchLatestRelease(): Promise<GitHubRelease | null> {
   try {
     const res = await fetch(GITHUB_LATEST_RELEASE_URL, {
       headers: { Accept: 'application/vnd.github+json' },
+      // A hung connection must not stall callers indefinitely — in the main
+      // process it would hold the updater's checkInFlight guard for minutes.
+      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) return null;
     return (await res.json()) as GitHubRelease;

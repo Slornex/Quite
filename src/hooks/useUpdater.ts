@@ -123,7 +123,17 @@ export function useUpdater() {
     setUpdateState((prev) => ({ ...prev, status: 'checking', error: undefined }));
 
     if (window.electronAPI?.updater) {
-      await window.electronAPI.updater.checkForUpdates(false);
+      const res = await window.electronAPI.updater.checkForUpdates(false);
+      // An overlapping check returns { ok:false } without emitting an event;
+      // without this the optimistic 'checking' status could stick forever
+      // (e.g. when the in-flight check was the silent startup one).
+      if (res && !res.ok) {
+        setUpdateState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: res.error || 'An update check is already in progress.',
+        }));
+      }
       return;
     }
 
