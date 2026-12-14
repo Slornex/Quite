@@ -213,15 +213,18 @@ export function parseInline(
     if (text.startsWith('http://', i) || text.startsWith('https://', i)) {
       const match = text.slice(i).match(/^(https?:\/\/[^\s<>)"]+)/);
       if (match) {
-        flush();
-        const url = match[1];
-        out.push(
-          <a key={`${keyBase}-url${k++}`} href={url} target="_blank" rel="noreferrer" className={LINK_CLASS}>
-            {url}
-          </a>
-        );
-        i += url.length;
-        continue;
+        // Sentence punctuation after a bare URL isn't part of the link.
+        const url = match[1].replace(/[.,;:!?'”’]+$/, '');
+        if (url && !/\/\/$/.test(url)) {
+          flush();
+          out.push(
+            <a key={`${keyBase}-url${k++}`} href={url} target="_blank" rel="noreferrer" className={LINK_CLASS}>
+              {url}
+            </a>
+          );
+          i += url.length;
+          continue;
+        }
       }
     }
 

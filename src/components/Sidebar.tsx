@@ -145,6 +145,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const editInputRef = useRef<HTMLInputElement>(null);
+  // Escape cancels the rename, but the input's onBlur can still fire as it
+  // unmounts — skip that save so a cancelled edit isn't committed.
+  const skipBlurSaveRef = useRef(false);
 
   // Delete warning dialog state
   const [deleteWarningConv, setDeleteWarningConv] = useState<Conversation | null>(null);
@@ -227,12 +230,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const handleStartRename = (conv: Conversation) => {
     setMenuState(null);
+    skipBlurSaveRef.current = false;
     setEditingId(conv.id);
     setEditingTitle(conv.title || '');
   };
 
   const handleSaveRename = () => {
-    if (editingId && editingTitle.trim()) {
+    if (skipBlurSaveRef.current) {
+      skipBlurSaveRef.current = false;
+    } else if (editingId && editingTitle.trim()) {
       onRenameConversation(editingId, editingTitle.trim());
     }
     setEditingId(null);
@@ -240,6 +246,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const handleCancelRename = () => {
+    skipBlurSaveRef.current = true;
     setEditingId(null);
     setEditingTitle('');
   };

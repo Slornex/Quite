@@ -19,10 +19,10 @@ export function isCompressionCheckpoint(m: ChatMessage): boolean {
  * Rough token estimate (~4 chars per token + per-message overhead) used for
  * context-budget awareness and optional auto-compression.
  */
-export function estimateTokens(messages: ChatMessage[]): number {
-  let chars = 0;
+export function estimateTokens(messages: ChatMessage[], systemPrompt?: string): number {
+  let chars = systemPrompt?.length ?? 0;
   for (const m of messages) {
-    chars += (m.content?.length ?? 0) + 16;
+    chars += (m.content?.length ?? 0) + (m.thinkingContent?.length ?? 0) + 16;
   }
   return Math.ceil(chars / 4);
 }

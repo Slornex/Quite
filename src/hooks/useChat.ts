@@ -89,6 +89,10 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   // compress) must see the newest tree, not the render-time snapshot.
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
+  // Same for activeId: handlers that create/delete chats must not act on a
+  // stale selection when multiple actions land in the same tick.
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
   const streamAbortRef = useRef<AbortController | null>(null);
   const { toasts, addToast, dismissToast } = useToasts();
   const defaultSystemPrompt =
@@ -274,12 +278,16 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
    * base URL whenever the user switches providers between chats.
    */
   const endpointForConversation = (conv?: Conversation): EndpointConfig => {
+    const endpoints = settingsRef.current.endpoints;
     const id = conv?.endpointId;
     if (id) {
-      const match = settings.endpoints.find((e) => e.id === id);
+      const match = endpoints.find((e) => e.id === id);
       if (match) return match;
     }
-    return activeEndpoint;
+    return (
+      endpoints.find((e) => e.id === settingsRef.current.activeEndpointId) ||
+      endpoints[0]
+    );
   };
 
   /**
@@ -315,15 +323,17 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
 
   /** Copies the path up to `messageId` into a brand new conversation. */
   const handleForkToNewChat = (messageId: string, customName?: string) => {
-    const conv = activeConversation;
+    // Read refs, not render snapshots — a stream delta or scroll save may
+    // have landed since this handler's closure was created.
+    const conv = conversationsRef.current.find((c) => c.id === activeIdRef.current);
     if (!conv) return;
     const path = getActivePath(conv.messages, messageId);
     if (path.length === 0) return;
 
+    const taken = new Set(conversationsRef.current.map((c) => c.title));
     let title: string;
     if (customName && customName.trim()) {
       // User supplied a name — still deduplicate if it collides.
-      const taken = new Set(conversations.map((c) => c.title));
       title = customName.trim();
       let n = 2;
       while (taken.has(title)) {
@@ -337,7 +347,6 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         .trim()
         .slice(0, 50) || 'Forked chat';
 
-      const taken = new Set(conversations.map((c) => c.title));
       title = `${baseTitle} (fork)`;
       let n = 2;
       while (taken.has(title)) {
@@ -358,11 +367,13 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       activeLeafId: path[path.length - 1].id,
     };
 
-    const updated = [forked, ...conversations];
+    const updated = [forked, ...conversationsRef.current];
+    conversationsRef.current = updated;
     setConversations(updated);
+    activeIdRef.current = forked.id;
     setActiveId(forked.id);
     setErrorMessage(null);
-    persistState(updated, settings);
+    persistState(updated, settingsRef.current);
     addToast('success', 'Forked into a new chat.');
   };
 
@@ -477,14 +488,16 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const handleSelectModel = (model: string, endpointId: string) => {
     setPreferredModel(model);
 
-    const nextSettings: AppSettings = { ...settings, activeEndpointId: endpointId };
+    const nextSettings: AppSettings = { ...settingsRef.current, activeEndpointId: endpointId };
+    settingsRef.current = nextSettings;
     setSettings(nextSettings);
 
-    let nextConvs = conversations;
-    if (activeId) {
-      nextConvs = conversations.map((c) =>
-        c.id === activeId ? { ...c, model, endpointId, updatedAt: Date.now() } : c
-      );
+    const currentActiveId = activeIdRef.current;
+    const nextConvs = conversationsRef.current.map((c) =>
+      c.id === currentActiveId ? { ...c, model, endpointId, updatedAt: Date.now() } : c
+    );
+    if (nextConvs.some((c, i) => c !== conversationsRef.current[i])) {
+      conversationsRef.current = nextConvs;
       setConversations(nextConvs);
     }
 
@@ -505,69 +518,73 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   };
 
   const handleNewChat = useCallback(() => {
+    const currentConvs = conversationsRef.current;
+    const currentSettings = settingsRef.current;
+    const currentActive = currentConvs.find((c) => c.id === activeIdRef.current);
+
     // Already sitting in a blank chat: focus the composer instead of stacking
     // another empty conversation on top of it.
-    if (activeConversation && activeConversation.messages.length === 0) {
+    if (currentActive && currentActive.messages.length === 0) {
       document
         .querySelector<HTMLTextAreaElement>('[data-chat-input]')
         ?.focus();
       return;
     }
 
+    const activeEndpoint =
+      currentSettings.endpoints.find((e) => e.id === currentSettings.activeEndpointId) ||
+      currentSettings.endpoints[0];
+    const roleId = preferredSystemRoleId !== undefined
+      ? preferredSystemRoleId
+      : (currentSettings.defaultSystemRoleId ?? null);
     const newConv: Conversation = {
       id: 'chat-' + Date.now(),
       title: 'New chat',
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      endpointId: settings.activeEndpointId,
+      endpointId: currentSettings.activeEndpointId,
       model: preferredModel || activeEndpoint?.models[0]?.id,
       thinkingLevel: preferredThinkingLevel,
-      systemRoleId: preferredSystemRoleId !== undefined
-        ? preferredSystemRoleId
-        : (settings.defaultSystemRoleId ?? null),
-      systemPrompt: (() => {
-        const roleId = preferredSystemRoleId !== undefined
-          ? preferredSystemRoleId
-          : (settings.defaultSystemRoleId ?? null);
-        return roleId === null
-          ? ''
-          : (settings.systemRoles?.find((role) => role.id === roleId)?.prompt ?? '');
-      })(),
+      systemRoleId: roleId,
+      systemPrompt: roleId === null
+        ? ''
+        : (currentSettings.systemRoles?.find((role) => role.id === roleId)?.prompt ?? ''),
       messages: [],
     };
-    const updated = [newConv, ...conversations];
+    const updated = [newConv, ...currentConvs];
+    conversationsRef.current = updated;
     setConversations(updated);
+    activeIdRef.current = newConv.id;
     setActiveId(newConv.id);
-    persistState(updated, settings);
+    persistState(updated, currentSettings);
     setErrorMessage(null);
   }, [
-    activeConversation,
-    conversations,
-    settings,
     preferredModel,
     preferredThinkingLevel,
     preferredSystemRoleId,
-    activeEndpoint,
     persistState,
   ]);
 
   const handleDeleteConversation = (id: string) => {
-    const updated = conversations.filter((c) => c.id !== id);
+    const updated = conversationsRef.current.filter((c) => c.id !== id);
+    conversationsRef.current = updated;
     setConversations(updated);
-    if (activeId === id) {
-      setActiveId(updated.length > 0 ? updated[0].id : null);
+    if (activeIdRef.current === id) {
+      activeIdRef.current = updated.length > 0 ? updated[0].id : null;
+      setActiveId(activeIdRef.current);
     }
-    persistState(updated, settings);
+    persistState(updated, settingsRef.current);
   };
 
   const handleRenameConversation = (id: string, newTitle: string) => {
     const trimmed = newTitle.trim();
     if (!trimmed) return;
-    const updated = conversations.map((c) =>
+    const updated = conversationsRef.current.map((c) =>
       c.id === id ? { ...c, title: trimmed, updatedAt: Date.now() } : c
     );
+    conversationsRef.current = updated;
     setConversations(updated);
-    persistState(updated, settings);
+    persistState(updated, settingsRef.current);
   };
 
   const handleSaveSettings = (newSettings: AppSettings) => {
@@ -580,7 +597,8 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     const fallbackEndpoint =
       newSettings.endpoints.find((e) => e.id === newSettings.activeEndpointId) ??
       newSettings.endpoints[0];
-    const nextConvs = conversations.map((c) =>
+    const currentConvs = conversationsRef.current;
+    const nextConvs = currentConvs.map((c) =>
       c.endpointId && !endpointIds.has(c.endpointId)
         ? {
             ...c,
@@ -590,7 +608,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
           }
         : c
     );
-    if (nextConvs.some((c, i) => c !== conversations[i])) {
+    settingsRef.current = newSettings;
+    if (nextConvs.some((c, i) => c !== currentConvs[i])) {
+      conversationsRef.current = nextConvs;
       setConversations(nextConvs);
     }
     persistState(nextConvs, newSettings);
@@ -629,7 +649,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const handleSendMessage = async () => {
     if (!input.trim() || isLoading) return;
 
-    const endpoint = endpointForConversation(activeConversation);
+    const endpoint = endpointForConversation(
+      conversationsRef.current.find((c) => c.id === activeIdRef.current)
+    );
     if (!endpoint || !isEndpointReady(endpoint)) {
       setErrorMessage('Please add or configure a provider in Settings.');
       onOpenSettings?.();
@@ -638,17 +660,21 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
 
     setErrorMessage(null);
 
-    let targetConv = activeConversation;
+    const currentSettings = settingsRef.current;
+    let targetConv = conversationsRef.current.find((c) => c.id === activeIdRef.current);
     let currentConvs = conversationsRef.current;
 
     // If no conversation is active, create one
     if (!targetConv) {
+      const roleId = preferredSystemRoleId ?? currentSettings.defaultSystemRoleId ?? null;
       const initialSystemPrompt =
-        preferredSystemRoleId === null
+        roleId === null
           ? ''
-          : preferredSystemRoleId !== undefined
-            ? (settings.systemRoles?.find((r) => r.id === preferredSystemRoleId)?.prompt ?? '')
-            : defaultSystemPrompt;
+          : (preferredSystemRoleId === undefined
+              ? (currentSettings.systemRoles?.find((r) => r.id === currentSettings.defaultSystemRoleId)?.prompt ??
+                 currentSettings.systemRoles?.[0]?.prompt ??
+                 '')
+              : (currentSettings.systemRoles?.find((r) => r.id === preferredSystemRoleId)?.prompt ?? ''));
       const newConv: Conversation = {
         id: 'chat-' + Date.now(),
         title: input.trim().slice(0, 30) || 'New chat',
@@ -658,11 +684,12 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         model: preferredModel || endpoint.models[0]?.id,
         thinkingLevel: preferredThinkingLevel,
         systemPrompt: initialSystemPrompt,
-        systemRoleId: preferredSystemRoleId ?? settings.defaultSystemRoleId ?? null,
+        systemRoleId: roleId,
         messages: [],
       };
       currentConvs = [newConv, ...currentConvs];
       targetConv = newConv;
+      activeIdRef.current = newConv.id;
       setActiveId(newConv.id);
     }
 
@@ -774,7 +801,10 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
         const updatedConv = next.find((c) => c.id === targetConv!.id);
         if (updatedConv) {
           const latestPath = getActivePath(updatedConv.messages, updatedConv.activeLeafId);
-          const activeTokens = estimateTokens(buildContextForAI(latestPath));
+          const activeTokens = estimateTokens(
+            buildContextForAI(latestPath),
+            updatedConv.systemPrompt
+          );
           const threshold = Math.max(2000, Number(compCfg.autoCompressThreshold) || 16000);
           if (activeTokens >= threshold) {
             void handleCompressConversation(targetConv.id, next);
@@ -814,7 +844,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
 
   const handleRegenerate = async (messageId: string) => {
     if (isLoading) return;
-    const conv = activeConversation;
+    const conv = conversationsRef.current.find((c) => c.id === activeIdRef.current);
     if (!conv) return;
     const endpoint = endpointForConversation(conv);
     if (!endpoint || !isEndpointReady(endpoint)) {
@@ -940,7 +970,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
   const handleEditUserMessage = async (messageId: string, newText: string) => {
     const text = newText.trim();
     if (!text || isLoading) return;
-    const conv = activeConversation;
+    const conv = conversationsRef.current.find((c) => c.id === activeIdRef.current);
     if (!conv) return;
     const endpoint = endpointForConversation(conv);
     if (!endpoint || !isEndpointReady(endpoint)) {
@@ -1113,8 +1143,9 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
     if (!targetConvId && isLoading) return;
     const convSource = knownConversations ?? conversationsRef.current;
     const conv = targetConvId
-      ? convSource.find((c) => c.id === targetConvId) || activeConversation
-      : activeConversation;
+      ? convSource.find((c) => c.id === targetConvId) ??
+        convSource.find((c) => c.id === activeIdRef.current)
+      : convSource.find((c) => c.id === activeIdRef.current);
     if (!conv) return;
 
     const path = getActivePath(conv.messages, conv.activeLeafId);
@@ -1123,9 +1154,10 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
       return;
     }
 
+    const currentSettings = settingsRef.current;
     const compSettings = {
       ...defaultCompressionSettings,
-      ...(settings.compression || {}),
+      ...(currentSettings.compression || {}),
     };
 
     const mode = compSettings.mode ?? 'from_checkpoint';
@@ -1168,7 +1200,7 @@ export function useChat(opts?: { onOpenSettings?: () => void }) {
 
     const compEndpoint =
       (compSettings.endpointId &&
-        settings.endpoints.find((e) => e.id === compSettings.endpointId)) ||
+        currentSettings.endpoints.find((e) => e.id === compSettings.endpointId)) ||
       endpointForConversation(conv) ||
       activeEndpoint;
 

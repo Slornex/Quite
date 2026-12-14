@@ -98,14 +98,15 @@ export function matchShortcut(e: KeyboardEvent, combo: string): boolean {
   if (!parsed) return false;
 
   // Dedicated right/left Alt (e.code based, since e.key is just "Alt").
-  // AltGr shows up as Ctrl+Alt, so extra modifiers must not match.
+  // Browsers report altKey=true on the Alt key's own keydown, so altKey is
+  // intentionally not checked here. AltGr shows up as Ctrl+Alt, so the other
+  // modifiers must still be clear for the combo to match.
   if (parsed.rawKey === 'rightalt' || parsed.rawKey === 'leftalt') {
     const expected = parsed.rawKey === 'rightalt' ? 'AltRight' : 'AltLeft';
     return (
       e.code === expected &&
       !e.ctrlKey &&
       !e.metaKey &&
-      !e.altKey &&
       !e.shiftKey
     );
   }
