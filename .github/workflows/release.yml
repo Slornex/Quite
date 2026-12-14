@@ -78,7 +78,7 @@ jobs:
           if ($metadata -notmatch "(?m)^version:\s*$([regex]::Escape($version))\s*$") {
             throw "latest.yml version does not match package.json version '$version'."
           }
-          if ($metadata -notmatch '(?m)^\s+url:\s+Quite\.exe\s*$') {
+          if ($metadata -notmatch '(?m)^\s*(?:-\s*)?url:\s+Quite\.exe\s*$') {
             throw 'latest.yml does not point to the published Quite.exe installer.'
           }
 
