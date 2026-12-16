@@ -153,6 +153,18 @@ export function useChatScrollController({
     queueSave();
   }, [queueSave, stopFollowing]);
 
+  // Programmatic jumps (scrollbar click/wheel) must disengage auto-follow
+  // up front — otherwise followBottom keeps re-pinning scrollTop to the
+  // bottom on every streamed token while the jump animation runs.
+  const prepareJump = useCallback(() => {
+    modeRef.current = 'reading';
+    stopFollowing();
+    userIntentRef.current = true;
+    userDirectionRef.current = 'neutral';
+    lastUserTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    queueSave();
+  }, [queueSave, stopFollowing]);
+
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -300,6 +312,7 @@ export function useChatScrollController({
     scrollToBottom,
     captureAnchor,
     markUserIntent,
+    prepareJump,
   };
 }
 

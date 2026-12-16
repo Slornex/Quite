@@ -234,6 +234,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const topMenuRef = useRef<HTMLDivElement>(null);
   const [scrollContainerReady, setScrollContainerReady] = useState(false);
   const scrollAnimRef = useRef(0);
+  const userScrolledRef = useRef(false);
+  const jumpSeqRef = useRef(0);
 
   // Keep the menu labels in sync whether window modes were toggled from the
   // menu or via the configurable keyboard shortcuts in App.
@@ -546,6 +548,12 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const el = scrollRef.current;
     if (!el) return;
 
+    // Disengage auto-follow before anything else — during streaming the
+    // follow loop would otherwise yank scrollTop back to the bottom.
+    scrollController.prepareJump();
+    userScrolledRef.current = false;
+    const seq = ++jumpSeqRef.current;
+
     // Find the message index in rowItems
     const messageIndex = rowItems.findIndex((item) => item.m.id === messageId);
     if (messageIndex === -1) return;
@@ -560,25 +568,48 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const adjustedTop = Math.max(0, targetTop);
 
     // Fast ease-out animation (~300ms) so rapid steps feel quick and uniform
-    if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
-    const startTop = el.scrollTop;
-    const dist = adjustedTop - startTop;
-    if (Math.abs(dist) < 1) return;
-    const t0 = performance.now();
-    const DURATION = 300;
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / DURATION);
-      const e = 1 - Math.pow(1 - p, 3); // ease-out cubic
-      el.scrollTop = startTop + dist * e;
-      if (p < 1) scrollAnimRef.current = requestAnimationFrame(step);
-      else scrollAnimRef.current = 0;
+    const animateTo = (to: number, duration: number) => {
+      if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
+      const startTop = el.scrollTop;
+      const dist = to - startTop;
+      if (Math.abs(dist) < 1) {
+        scrollAnimRef.current = 0;
+        return;
+      }
+      const t0 = performance.now();
+      const step = (now: number) => {
+        const p = Math.min(1, (now - t0) / duration);
+        const e = 1 - Math.pow(1 - p, 3); // ease-out cubic
+        el.scrollTop = startTop + dist * e;
+        if (p < 1) scrollAnimRef.current = requestAnimationFrame(step);
+        else scrollAnimRef.current = 0;
+      };
+      scrollAnimRef.current = requestAnimationFrame(step);
     };
-    scrollAnimRef.current = requestAnimationFrame(step);
 
-    // Mark user intent after a short delay to allow scroll to complete
-    setTimeout(() => {
-      scrollController.markUserIntent('neutral');
-    }, 400);
+    const dist = adjustedTop - el.scrollTop;
+    if (Math.abs(dist) >= 1) animateTo(adjustedTop, 300);
+
+    // Correction passes: offsets mix measured heights with estimates, so
+    // the landing spot can drift for never-visited rows. Once the target
+    // row mounts (guaranteed inside overscan), measure its real position
+    // and re-animate the residual. Aborts if the user scrolls meanwhile.
+    let passesLeft = 2;
+    const correct = () => {
+      if (seq !== jumpSeqRef.current || passesLeft-- <= 0 || userScrolledRef.current) return;
+      const rowEl = el.querySelector<HTMLElement>(`[data-vkey="${messageId}"]`);
+      if (!rowEl) {
+        if (passesLeft > 0) setTimeout(correct, 200);
+        return;
+      }
+      const absTop =
+        rowEl.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      const desired = Math.max(0, absTop - el.clientHeight * 0.25);
+      const residual = desired - el.scrollTop;
+      if (Math.abs(residual) > 2) animateTo(desired, 120);
+      if (passesLeft > 0) setTimeout(correct, 350);
+    };
+    setTimeout(correct, 380);
   }, [scrollController, rowItems, virtualRows]);
 
   return (
@@ -748,9 +779,18 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           ref={scrollRef}
           data-chat-scroll
           onScroll={scrollController.handleScroll}
-          onWheel={(e) => scrollController.handleWheel(e.deltaY)}
-          onTouchStart={scrollController.handleTouchStart}
-          onTouchMove={scrollController.handleTouchMove}
+          onWheel={(e) => {
+            userScrolledRef.current = true;
+            scrollController.handleWheel(e.deltaY);
+          }}
+          onTouchStart={() => {
+            userScrolledRef.current = true;
+            scrollController.handleTouchStart();
+          }}
+          onTouchMove={() => {
+            userScrolledRef.current = true;
+            scrollController.handleTouchMove();
+          }}
           className="chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6"
         >
           <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
