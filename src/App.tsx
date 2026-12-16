@@ -585,6 +585,7 @@ export default function App() {
             setSettings(newSettings);
             chat.handleSaveSettings(newSettings);
           }}
+          scrollbarPosition={settings.scrollbarPosition ?? 'right'}
         />
       </main>
 

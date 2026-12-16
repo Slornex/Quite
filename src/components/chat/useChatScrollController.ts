@@ -299,6 +299,7 @@ export function useChatScrollController({
     handleTouchMove,
     scrollToBottom,
     captureAnchor,
+    markUserIntent,
   };
 }
 

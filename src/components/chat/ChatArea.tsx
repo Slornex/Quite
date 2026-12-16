@@ -36,6 +36,7 @@ const BranchDiagram = lazy(() =>
 );
 import { ForkDialog } from '../common/ForkDialog';
 import { copyText } from '../../services/clipboard';
+import { ChatScrollbar } from './ChatScrollbar';
 
 interface ChatAreaProps {
   messages: ChatMessage[];
@@ -85,6 +86,7 @@ interface ChatAreaProps {
   mapSearchShortcut?: string;
   onTextSizeScaleChange?: (value: number) => void;
   onMessageWidthScaleChange?: (value: number) => void;
+  scrollbarPosition?: 'left' | 'right';
 }
 
 // Height guess for the virtualizer before ResizeObserver reports the real
@@ -199,6 +201,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   mapSearchShortcut,
   onTextSizeScaleChange,
   onMessageWidthScaleChange,
+  scrollbarPosition = 'right',
 }) => {
   const scrollController = useChatScrollController({
     conversationId,
@@ -212,6 +215,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const scrollRef = scrollController.scrollRef;
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
+  // Track when scroll container is ready
+  useEffect(() => {
+    if (scrollRef.current) {
+      setScrollContainerReady(true);
+    }
+  }, [scrollRef, messages.length]);
+
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>('');
@@ -222,6 +232,8 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const [compactMode, setCompactMode] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
   const topMenuRef = useRef<HTMLDivElement>(null);
+  const [scrollContainerReady, setScrollContainerReady] = useState(false);
+  const scrollAnimRef = useRef(0);
 
   // Keep the menu labels in sync whether window modes were toggled from the
   // menu or via the configurable keyboard shortcuts in App.
@@ -530,6 +542,45 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     });
   }, []);
 
+  const handleScrollToMessage = useCallback((messageId: string) => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    // Find the message index in rowItems
+    const messageIndex = rowItems.findIndex((item) => item.m.id === messageId);
+    if (messageIndex === -1) return;
+
+    // Use virtual rows offsets for precise positioning
+    // offsets[i] is the cumulative height up to item i
+    // offsets[i+1] - offsets[i] is the height of item i
+    const messageTop = virtualRows.offsets[messageIndex] ?? 0;
+
+    // Place the message in the top half of the viewport (~25% from top)
+    const targetTop = messageTop - el.clientHeight * 0.25;
+    const adjustedTop = Math.max(0, targetTop);
+
+    // Fast ease-out animation (~300ms) so rapid steps feel quick and uniform
+    if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
+    const startTop = el.scrollTop;
+    const dist = adjustedTop - startTop;
+    if (Math.abs(dist) < 1) return;
+    const t0 = performance.now();
+    const DURATION = 300;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / DURATION);
+      const e = 1 - Math.pow(1 - p, 3); // ease-out cubic
+      el.scrollTop = startTop + dist * e;
+      if (p < 1) scrollAnimRef.current = requestAnimationFrame(step);
+      else scrollAnimRef.current = 0;
+    };
+    scrollAnimRef.current = requestAnimationFrame(step);
+
+    // Mark user intent after a short delay to allow scroll to complete
+    setTimeout(() => {
+      scrollController.markUserIntent('neutral');
+    }, 400);
+  }, [scrollController, rowItems, virtualRows]);
+
   return (
     <div className="flex-1 flex h-full bg-th-main overflow-hidden">
       <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
@@ -700,7 +751,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           onWheel={(e) => scrollController.handleWheel(e.deltaY)}
           onTouchStart={scrollController.handleTouchStart}
           onTouchMove={scrollController.handleTouchMove}
-          className="chat-virtual-scroll scroll-instant flex-1 overflow-y-auto scrollbar-gutter-stable px-4 py-5 sm:px-8 sm:py-6"
+          className="chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6"
         >
           <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
             {messages.length === 0 ? (
@@ -846,6 +897,16 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           <ChatOpenLoader />
         </div>
         </div>
+
+        {/* Custom side scrollbar */}
+        {messages.length > 0 && scrollContainerReady && (
+          <ChatScrollbar
+            messages={messages}
+            position={scrollbarPosition}
+            onScrollToMessage={handleScrollToMessage}
+            scrollContainerRef={scrollRef}
+          />
+        )}
 
         {/* Scroll to bottom button */}
         {scrollController.showScrollButton && (

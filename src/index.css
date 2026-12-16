@@ -213,6 +213,22 @@ html[data-smooth-caret='on'] textarea:focus:not([data-native-caret]) {
   border-width: 1px;
 }
 
+/* Hide native scrollbar on chat scroll area (using custom scrollbar instead) */
+.chat-virtual-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.chat-virtual-scroll::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-hidden::-webkit-scrollbar {
+  display: none;
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }

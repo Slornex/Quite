@@ -121,6 +121,8 @@ export type ThemeId =
 /** auto follows the OS; OLED pins the theme to the deepest dark palette. */
 export type ThemeMode = 'auto' | 'dark' | 'light' | 'oled';
 
+export type ScrollbarPosition = 'right' | 'left';
+
 export type FontId =
   | 'default'
   | 'inter'
@@ -155,6 +157,8 @@ export interface AppSettings {
   personalizeChatTitles?: boolean;
   /** Collapse tagged model reasoning blocks by default. */
   collapseThinking?: boolean;
+  /** Side scrollbar position in chat view. */
+  scrollbarPosition?: ScrollbarPosition;
 }
 
 export interface DatabaseSchema {

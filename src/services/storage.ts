@@ -190,6 +190,7 @@ QUALITY BAR
   messageWidthScale: DEFAULT_MESSAGE_WIDTH_SCALE,
   personalizeChatTitles: true,
   collapseThinking: true,
+  scrollbarPosition: 'right',
 };
 
 const initialDb: DatabaseSchema = {
@@ -263,6 +264,7 @@ export function normalizeSettings(raw: LegacySettings | undefined | null): AppSe
     messageWidthScale: Math.min(Math.max(settings.messageWidthScale ?? 1.0, 0.7), 1.0),
     personalizeChatTitles: settings.personalizeChatTitles ?? true,
     collapseThinking: settings.collapseThinking ?? true,
+    scrollbarPosition: settings.scrollbarPosition === 'left' ? 'left' : 'right',
   };
 }
 

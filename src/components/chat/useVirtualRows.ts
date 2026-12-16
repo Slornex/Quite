@@ -13,8 +13,8 @@ interface Range {
 }
 
 // Extra pixels rendered beyond the viewport on each side so fast scrolling
-// doesn't outrun the mounted rows.
-const OVERSCAN_PX = 800;
+// doesn't outrun the mounted rows. Increased for better coverage.
+const OVERSCAN_PX = 1200;
 
 /**
  * Windowed rendering for the chat message list. Items keep stable keys;
@@ -90,7 +90,11 @@ export function useVirtualRows<T extends VirtualItem>(
     }
     const end = Math.max(lo, start + 1);
 
-    setRange((r) => (r.start === start && r.end === end ? r : { start, end }));
+    // For short lists, render all items to avoid virtualization issues
+    const shouldRenderAll = n <= 20; // Threshold for short lists
+    const finalEnd = shouldRenderAll ? n : Math.min(end, n);
+
+    setRange((r) => (r.start === (shouldRenderAll ? 0 : start) && r.end === finalEnd ? r : { start: shouldRenderAll ? 0 : start, end: finalEnd }));
   }, [scrollRef]);
 
   // Keep refs in sync and recompute the range whenever items/heights change.
@@ -137,6 +141,13 @@ export function useVirtualRows<T extends VirtualItem>(
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
   }, [scrollRef, updateRange]);
+
+  // Also update range on window resize
+  useEffect(() => {
+    const handleResize = () => updateRange();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [updateRange]);
 
   // Shared observer: record real heights, compensate scrollTop when a row
   // above the viewport changes size, then bump offsets via setVersion.
@@ -203,5 +214,5 @@ export function useVirtualRows<T extends VirtualItem>(
   const topPad = offsets[range.start] ?? 0;
   const bottomPad = Math.max(0, totalHeight - (offsets[range.end] ?? totalHeight));
 
-  return { ...range, topPad, bottomPad, registerRow };
+  return { ...range, topPad, bottomPad, registerRow, offsets };
 }
