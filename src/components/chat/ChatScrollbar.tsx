@@ -237,6 +237,14 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
     return percent * 0.65; // ~35% narrower on average
   };
 
+  // Widest any line can render (current-position bonus included) so the
+  // hovered line can always surpass every other bar.
+  const maxLineWidth = useMemo(() => {
+    if (messagePairs.length === 0) return 100;
+    const max = Math.max(...messagePairs.map((p) => getLineWidth(p.user, p.assistant)));
+    return Math.min(100, max + 20);
+  }, [messagePairs]);
+
   return (
     <div
       ref={containerRef}
@@ -253,6 +261,9 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
         }}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
+        onClick={() => {
+          if (hoveredIndex !== null) handleClick(hoveredIndex);
+        }}
       >
         <div className={`flex flex-col gap-2 py-4 min-h-full ${
           position === 'left' ? 'items-start' : 'items-end'
@@ -261,7 +272,6 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
             <div
               key={pair.id}
               data-line-index={index}
-              onClick={() => handleClick(index)}
               className={`rounded-full transition-all duration-150 cursor-pointer ${
                 currentIndex === index
                   ? 'bg-th-text h-[2.5px]'
@@ -273,7 +283,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
                 width: currentIndex === index
                   ? `${Math.min(100, getLineWidth(pair.user, pair.assistant) + 20)}%`
                   : hoveredIndex === index
-                    ? `${Math.min(100, getLineWidth(pair.user, pair.assistant) + 6)}%`
+                    ? `${Math.min(100, maxLineWidth + 15)}%`
                     : `${getLineWidth(pair.user, pair.assistant)}%`,
                 // Align lines to start from the edge when on left, end at edge when on right
                 marginLeft: position === 'left' ? 0 : 'auto',
