@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Bookmark,
-  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -13,6 +12,7 @@ import {
 import { ChatMessage } from '../../types';
 import { isCompressionCheckpoint } from '../../services/branches';
 import { MarkdownContent } from '../markdown/MarkdownContent';
+import { CopiedCheck } from '../common/CopiedCheck';
 
 const ActionButton: React.FC<{
   onClick: () => void;
@@ -227,7 +227,7 @@ export const MessageRow = React.memo(function MessageRow({
                 title={isCopied ? 'Copied' : 'Copy'}
               >
                 {isCopied ? (
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <CopiedCheck className="w-3.5 h-3.5 text-emerald-400" />
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}

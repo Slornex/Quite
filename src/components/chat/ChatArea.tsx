@@ -35,6 +35,7 @@ const BranchDiagram = lazy(() =>
   import('./BranchDiagram').then((m) => ({ default: m.BranchDiagram }))
 );
 import { ForkDialog } from '../common/ForkDialog';
+import { copyText } from '../../services/clipboard';
 
 interface ChatAreaProps {
   messages: ChatMessage[];
@@ -485,13 +486,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [topMenuOpen]);
 
   const handleCopy = useCallback(async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedId(id);
-      window.setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1500);
-    } catch {
-      setCopiedId(null);
-    }
+    if (!(await copyText(text))) return;
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1500);
   }, []);
 
   const editTextRef = useRef('');

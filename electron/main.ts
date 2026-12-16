@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -353,6 +353,20 @@ ipcMain.handle('window:set-title-bar-overlay', (event, visible: boolean) => {
     }
   } catch (err) {
     console.error('Failed to set title bar overlay:', err);
+  }
+});
+
+// Clipboard writes go through the main process: the renderer's permission
+// handlers deny every web permission (including clipboard-write), which makes
+// navigator.clipboard.writeText fail intermittently in Electron.
+ipcMain.handle('app:clipboard-write', (event, text: string) => {
+  if (!isTrustedIpcEvent(event)) return false;
+  try {
+    clipboard.writeText(typeof text === 'string' ? text : '');
+    return true;
+  } catch (err) {
+    console.error('Failed to write clipboard:', err);
+    return false;
   }
 });
 

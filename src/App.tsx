@@ -4,6 +4,7 @@ import { runEscape } from './services/escape';
 import { applyTheme, applyUiPreferences } from './services/themes';
 import { branchToNode, exportFileName, saveTextFile, toMarkdown } from './services/export';
 import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from './services/storage';
+import { copyText } from './services/clipboard';
 import { useChat } from './hooks/useChat';
 import { useUpdater } from './hooks/useUpdater';
 import { Sidebar } from './components/Sidebar';
@@ -338,10 +339,9 @@ export default function App() {
           addToast('info', 'No reply to copy yet.');
           return;
         }
-        void navigator.clipboard
-          .writeText(lastAssistant.content)
-          .then(() => addToast('success', 'Reply copied.'))
-          .catch(() => addToast('error', 'Copy failed.'));
+        void copyText(lastAssistant.content).then((ok) =>
+          addToast(ok ? 'success' : 'error', ok ? 'Reply copied.' : 'Copy failed.')
+        );
         return;
       }
 

@@ -217,6 +217,8 @@ export interface ElectronAPI {
     handlers: AiStreamHandlers
   ) => () => void;
   openExternal?: (url: string) => Promise<void>;
+  /** Native clipboard write via the main process. Returns false on failure. */
+  clipboardWrite?: (text: string) => Promise<boolean>;
   /** Native "save as" dialog + file write. Absent in plain-browser dev. */
   saveFile?: (opts: {
     defaultName?: string;

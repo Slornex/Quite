@@ -533,7 +533,26 @@ textarea,
   animation: map-node-glow 1.4s ease-in-out infinite;
 }
 
+/* Copy confirmation: the check mark draws itself on after a copy. */
+@keyframes copied-tick-draw {
+  from {
+    stroke-dasharray: 0 1;
+  }
+  to {
+    stroke-dasharray: 1 1;
+  }
+}
+
+.copied-tick {
+  stroke-dasharray: 1 1;
+  animation: copied-tick-draw 0.28s ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .copied-tick {
+    animation: none;
+  }
+
   .map-node-pop,
   .map-node-ping,
   .map-node-glow {

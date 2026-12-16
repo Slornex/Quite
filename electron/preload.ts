@@ -63,6 +63,7 @@ const api: ElectronAPI = {
     };
   },
   openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
+  clipboardWrite: (text: string) => ipcRenderer.invoke('app:clipboard-write', text),
   saveFile: (opts) => ipcRenderer.invoke('app:save-file', opts),
   setTitleBarTheme: (payload) => ipcRenderer.send('app:set-theme', payload),
   toggleCompactMode: () => ipcRenderer.invoke('window:toggle-compact'),

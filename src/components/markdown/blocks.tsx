@@ -1,7 +1,9 @@
-import React, { useState, useMemo } from 'react';
-import { Check, Copy, Info, AlertTriangle, AlertCircle, CheckCircle2, FileCode, Eye, Code2 } from 'lucide-react';
+import React, { useState, useMemo, useRef } from 'react';
+import { Copy, Info, AlertTriangle, AlertCircle, CheckCircle2, FileCode, Eye, Code2 } from 'lucide-react';
 import { highlightCode } from './highlight';
 import { parseInline } from './inline';
+import { copyText } from '../../services/clipboard';
+import { CopiedCheck } from '../common/CopiedCheck';
 
 /* -------------------------------------------------------------------------- */
 /* Block-level rendering: headings, lists, tables, quotes, code, callouts      */
@@ -15,17 +17,16 @@ interface CodeBlockProps {
 
 const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
   const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | null>(null);
   const isMarkdown = (lang || '').trim().toLowerCase() === 'md' || (lang || '').trim().toLowerCase() === 'markdown';
   const [viewMode, setViewMode] = useState<'preview' | 'raw'>('preview');
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
+    const ok = await copyText(code);
+    setCopied(ok);
+    if (!ok) return;
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => setCopied(false), 2000);
   };
 
   const highlighted = useMemo(() => {
@@ -82,7 +83,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang, closed }) => {
           className="p-1 rounded text-th-muted hover:text-th-text hover:bg-th-elevated transition-all cursor-pointer"
         >
           {copied ? (
-            <Check className="w-3.5 h-3.5 text-emerald-500" />
+            <CopiedCheck className="w-3.5 h-3.5 text-emerald-500" />
           ) : (
             <Copy className="w-3.5 h-3.5" />
           )}
