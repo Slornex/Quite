@@ -84,8 +84,8 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
   }, [search, shortcuts]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between">
+    <div className="flex flex-col gap-4 h-full min-h-0">
+      <div className="flex items-start justify-between shrink-0">
         <div>
           <h3 className="text-sm font-semibold text-th-text mb-1">Keyboard Shortcuts</h3>
           <p className="text-xs text-th-muted">
@@ -100,7 +100,7 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
         </button>
       </div>
 
-      <label className="relative block">
+      <label className="relative block shrink-0">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-th-faint pointer-events-none" />
         <input
           type="search"
@@ -122,29 +122,31 @@ export const ShortcutsTab: React.FC<ShortcutsTabProps> = ({
         )}
       </label>
 
-      {filteredFields.length ? filteredFields.map((field) => (
-        <div
-          key={field.key}
-          className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3"
-        >
-          <div>
-            <p className="text-sm text-th-text font-medium">{field.label}</p>
-            <p className="text-[11px] text-th-faint mt-0.5">{field.desc}</p>
-          </div>
-          <button
-            onClick={() => onRecord(field.key)}
-            className="px-3 py-2 rounded-lg text-xs font-mono border border-th-border text-th-text bg-th-surface hover:bg-th-hover hover:border-th-border-strong transition-colors min-w-[7rem] text-center"
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1">
+        {filteredFields.length ? filteredFields.map((field) => (
+          <div
+            key={field.key}
+            className="flex items-center justify-between bg-th-panel border border-th-border rounded-xl px-4 py-3"
           >
-            {displayCombo(
-              shortcuts?.[field.key] ?? defaultShortcuts[field.key]
-            )}
-          </button>
-        </div>
-      )) : (
-        <p className="py-6 text-center text-sm text-th-muted">No shortcuts match “{search}”.</p>
-      )}
+            <div>
+              <p className="text-sm text-th-text font-medium">{field.label}</p>
+              <p className="text-[11px] text-th-faint mt-0.5">{field.desc}</p>
+            </div>
+            <button
+              onClick={() => onRecord(field.key)}
+              className="px-3 py-2 rounded-lg text-xs font-mono border border-th-border text-th-text bg-th-surface hover:bg-th-hover hover:border-th-border-strong transition-colors min-w-[7rem] text-center"
+            >
+              {displayCombo(
+                shortcuts?.[field.key] ?? defaultShortcuts[field.key]
+              )}
+            </button>
+          </div>
+        )) : (
+          <p className="py-6 text-center text-sm text-th-muted">No shortcuts match “{search}”.</p>
+        )}
+      </div>
 
-      <div className="p-3 bg-th-sidebar/60 rounded-xl border border-th-border flex items-start gap-3">
+      <div className="p-3 bg-th-sidebar/60 rounded-xl border border-th-border flex items-start gap-3 shrink-0">
         <Keyboard className="w-5 h-5 text-emerald-400 mt-0.5 shrink-0" />
         <p className="text-xs text-th-muted leading-relaxed">
           Shortcuts are saved with your settings. The focus-message shortcut toggles the

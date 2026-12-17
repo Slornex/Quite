@@ -15,15 +15,6 @@ const SectionLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   </p>
 );
 
-const Card: React.FC<{ children: React.ReactNode; className?: string }> = ({
-  children,
-  className = '',
-}) => (
-  <div className={`bg-th-panel border border-th-border rounded-2xl p-4 ${className}`}>
-    {children}
-  </div>
-);
-
 const FieldLabel: React.FC<{ title: string; hint?: string }> = ({ title, hint }) => (
   <div>
     <p className="text-sm text-th-text font-medium">{title}</p>
@@ -43,21 +34,16 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
   const style = compression?.style ?? 'balanced';
 
   return (
-    <div className="flex flex-col gap-1 max-w-3xl">
-      <div className="flex items-center gap-3 rounded-2xl border border-th-border bg-gradient-to-r from-th-surface/80 to-th-panel p-4">
-        <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
-          <Shrink className="w-5 h-5" />
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-th-text">Context compression</h3>
-          <p className="text-[11px] text-th-muted mt-0.5">
-            Choose what to keep and how summaries are created.
-          </p>
-        </div>
+    <div className="flex flex-col gap-6 max-w-3xl">
+      <div>
+        <h3 className="text-sm font-semibold text-th-text">Context compression</h3>
+        <p className="text-xs text-th-muted mt-0.5">
+          Choose what to keep and how summaries are created.
+        </p>
       </div>
 
       {/* Compression behavior */}
-      <Card>
+      <section className="flex flex-col gap-3">
           <div className="flex items-center gap-2 mb-3">
             <SlidersHorizontal className="w-3.5 h-3.5 text-th-muted" />
             <SectionLabel>Compression behavior</SectionLabel>
@@ -197,11 +183,11 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
             </div>
           )}
           </div>
-      </Card>
+      </section>
 
       {/* Summary output */}
       <div className="flex flex-col gap-2.5">
-        <Card>
+        <section className="flex flex-col gap-3">
           <div className="flex items-center gap-2 mb-3">
             <Sparkles className="w-3.5 h-3.5 text-th-muted" />
             <SectionLabel>Summary output</SectionLabel>
@@ -267,12 +253,12 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
             onChange={(e) => onUpdate({ style: 'custom', prompt: e.target.value })}
             className="w-full mt-3 bg-th-surface border border-th-border rounded-xl px-3 py-2.5 text-xs text-th-text leading-relaxed resize-y hover:border-th-border-strong focus:outline-none focus:border-emerald-500/60 transition-colors font-mono"
           />
-        </Card>
+        </section>
       </div>
 
       {/* Model selection */}
       <div className="flex flex-col gap-2.5">
-        <Card>
+        <section className="flex flex-col gap-3">
           <div className="flex items-center gap-2 mb-3">
             <Shrink className="w-3.5 h-3.5 text-th-muted" />
             <SectionLabel>Model</SectionLabel>
@@ -311,7 +297,7 @@ export const CompressionTab: React.FC<CompressionTabProps> = ({
                 </optgroup>
               ))}
           </select>
-        </Card>
+        </section>
       </div>
 
     </div>

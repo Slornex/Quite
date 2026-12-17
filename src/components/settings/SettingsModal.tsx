@@ -569,7 +569,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }`;
 
   const compactTabClass = (tab: SettingsTab) =>
-    `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+    `flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap transition-all shrink-0 cursor-pointer ${
       currentTab === tab
         ? 'bg-th-surface text-th-text shadow-sm'
         : 'text-th-muted hover:text-th-text hover:bg-th-hover'
@@ -609,7 +609,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {compact && (
             <div
               data-settings-tab-bar
-              className="bg-th-sidebar border-b border-th-border-subtle px-2 pt-1.5 pb-1 flex items-center gap-1 overflow-x-auto scrollbar-slim-x shrink-0"
+              className="bg-th-sidebar border-b border-th-border-subtle px-2 pt-2.5 pb-2 flex items-center gap-1 overflow-x-auto scrollbar-hidden shrink-0"
               onWheel={(e) => {
                 // Mouse wheel navigates through tabs (vertical scroll → tab switch)
                 if (e.deltaY !== 0) {
@@ -694,7 +694,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Provider list and other settings tabs */}
           <div
             key={currentTab}
-            className="flex-1 p-6 overflow-y-auto scrollbar-gutter-auto animate-in fade-in slide-in-from-bottom-1 duration-200"
+            className="flex-1 p-6 overflow-y-auto scrollbar-hidden animate-in fade-in slide-in-from-bottom-1 duration-200"
           >
             {currentTab === 'endpoints' && (
               <ProvidersTab

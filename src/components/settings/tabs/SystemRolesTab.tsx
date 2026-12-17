@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Lock, Pencil, Trash2, Copy, Star, Search, X, Sparkles } from 'lucide-react';
+import { Plus, Lock, Pencil, Trash2, Copy, Star, Search, X } from 'lucide-react';
 import { SystemRole } from '../../../types';
 import { ContextMenu, ContextMenuItem } from '../../common/ContextMenu';
 
@@ -107,14 +107,12 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
 
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">
-      <div className="flex items-center justify-between gap-4 rounded-2xl border border-th-border bg-gradient-to-r from-th-surface/80 to-th-panel p-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-th-text">Assistant roles</h3>
-          </div>
+      <div className="flex items-center justify-between gap-4 shrink-0">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-th-text">Assistant roles</h3>
+          <p className="text-xs text-th-muted mt-0.5">
+            System roles shape the assistant's personality and instructions. Built-in roles are locked — duplicate one to customize it.
+          </p>
         </div>
         <button
           onClick={onAddRole}
@@ -154,7 +152,7 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
       ) : (
         <div className="flex-1 flex flex-col min-h-[250px] overflow-y-auto space-y-3 pr-1">
           {builtinRoles.length > 0 && (
-            <div className="rounded-2xl border border-th-border bg-th-sidebar/35 p-3">
+            <div>
               <div className="flex items-center justify-between px-1 pb-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint">
                   Built-in
@@ -165,7 +163,7 @@ export const SystemRolesTab: React.FC<SystemRolesTabProps> = ({
             </div>
           )}
           {customRoles.length > 0 && (
-            <div className="rounded-2xl border border-th-border bg-th-sidebar/35 p-3">
+            <div>
               <div className="flex items-center justify-between px-1 pb-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint">
                   Your roles

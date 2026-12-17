@@ -204,13 +204,11 @@ html[data-smooth-caret='on'] textarea:focus:not([data-native-caret]) {
 }
 
 .scrollbar-slim-x {
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .scrollbar-slim-x::-webkit-scrollbar {
-  height: 6px;
-}
-.scrollbar-slim-x::-webkit-scrollbar-thumb {
-  border-width: 1px;
+  display: none;
 }
 
 /* Hide native scrollbar on chat scroll area (using custom scrollbar instead) */

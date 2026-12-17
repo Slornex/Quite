@@ -269,29 +269,52 @@ export const AboutTab: React.FC<AboutTabProps> = ({
               <ExternalLink className="w-3 h-3 text-th-faint" />
             </a>
           </div>
-          <pre className="mt-4 max-h-44 overflow-y-auto rounded-xl bg-th-surface border border-th-border p-3.5 text-[11px] leading-relaxed font-mono text-th-text-2 whitespace-pre-wrap">
-{`MIT License
-
-Copyright (c) 2026 Slornex
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.`}
-          </pre>
+          <div className="mt-4 rounded-xl bg-th-surface/60 border border-th-border p-4 space-y-4">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-1">
+                MIT License
+              </p>
+              <p className="text-xs text-th-text-2">
+                Copyright (c) 2026 Slornex
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-1">
+                Permission
+              </p>
+              <p className="text-xs text-th-text-2 leading-relaxed">
+                Permission is hereby granted, free of charge, to any person obtaining a copy
+                of this software and associated documentation files (the &quot;Software&quot;), to deal
+                in the Software without restriction, including without limitation the rights
+                to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+                copies of the Software, and to permit persons to whom the Software is
+                furnished to do so.
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-1">
+                Condition
+              </p>
+              <p className="text-xs text-th-text-2 leading-relaxed">
+                The above copyright notice and this permission notice shall be included in all
+                copies or substantial portions of the Software.
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-th-faint mb-1">
+                Disclaimer
+              </p>
+              <p className="text-xs text-th-text-2 leading-relaxed">
+                THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+                IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+                FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+                AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+                LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+                OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+                SOFTWARE.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 

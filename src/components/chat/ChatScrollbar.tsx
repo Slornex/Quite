@@ -308,7 +308,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
       {/* Hover preview tooltip - shown inside the scrollbar area */}
       {preview && (
         <div
-          className="absolute bg-th-elevated/95 backdrop-blur-sm text-th-text text-xs rounded-lg p-3 max-w-[400px] pointer-events-none shadow-2xl z-50 border border-th-border animate-in fade-in zoom-in-95 duration-150"
+          className="absolute bg-th-elevated/95 backdrop-blur-sm text-th-text text-xs rounded-lg p-3 max-w-[800px] pointer-events-none shadow-2xl z-50 border border-th-border animate-in fade-in zoom-in-95 duration-150"
           style={{
             top: `${containerRef.current ? previewY - containerRef.current.getBoundingClientRect().top : 0}px`,
             ...(position === 'left' ? { left: 'calc(100% + 16px)' } : { right: 'calc(100% + 16px)' }),
