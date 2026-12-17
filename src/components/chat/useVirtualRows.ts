@@ -26,8 +26,10 @@ const OVERSCAN_PX = 1200;
  */
 export function useVirtualRows<T extends VirtualItem>(
   scrollRef: RefObject<HTMLDivElement | null>,
-  items: readonly T[]
+  items: readonly T[],
+  options?: { windowed?: boolean }
 ) {
+  const windowed = options?.windowed !== false;
   const heightsRef = useRef(new Map<string, number>());
   const elsRef = useRef(new Map<string, HTMLElement>());
   const cbCacheRef = useRef(new Map<string, (el: HTMLElement | null) => void>());
@@ -60,6 +62,9 @@ export function useVirtualRows<T extends VirtualItem>(
   }, [items, version]);
 
   const updateRange = useCallback(() => {
+    // Non-windowed mode: every row stays mounted (content-visibility handles
+    // offscreen rendering), so there's no range to compute.
+    if (!windowed) return;
     const el = scrollRef.current;
     const offs = offsetsRef.current;
     const list = keysRef.current;
@@ -95,7 +100,7 @@ export function useVirtualRows<T extends VirtualItem>(
     const finalEnd = shouldRenderAll ? n : Math.min(end, n);
 
     setRange((r) => (r.start === (shouldRenderAll ? 0 : start) && r.end === finalEnd ? r : { start: shouldRenderAll ? 0 : start, end: finalEnd }));
-  }, [scrollRef]);
+  }, [scrollRef, windowed]);
 
   // Keep refs in sync and recompute the range whenever items/heights change.
   useLayoutEffect(() => {

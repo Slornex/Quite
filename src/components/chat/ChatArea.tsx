@@ -374,7 +374,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         })),
     [messages, isLoading, lastMessage?.id]
   );
-  const virtualRows = useVirtualRows(scrollRef, rowItems);
+  // All rows stay mounted; the browser progressively renders offscreen ones
+  // via content-visibility. The hook still measures real heights for `offsets`.
+  const virtualRows = useVirtualRows(scrollRef, rowItems, { windowed: false });
 
   // Compact-mode reveal: shrink + slide the chat column so it stays fully
   // visible beside the revealed scrollbar. Pure transform — no reflow.
@@ -874,8 +876,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
               </div>
             ) : (
               <>
-                <div style={{ height: virtualRows.topPad }} aria-hidden="true" />
-                {rowItems.slice(virtualRows.start, virtualRows.end).map((item) => {
+                {rowItems.map((item) => {
                   const m = item.m;
                   const isCompressed = isCompressionCheckpoint(m);
                   const isUser = m.role === 'user' && !isCompressed;
@@ -889,6 +890,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                       key={m.id}
                       ref={virtualRows.registerRow(item.key)}
                       className="min-w-0 pb-6 sm:pb-8"
+                      style={{
+                        contentVisibility: 'auto',
+                        containIntrinsicSize: `auto ${item.estimate}px`,
+                      }}
                     >
                       <MessageRow
                         m={m}
@@ -918,7 +923,6 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     </div>
                   );
                 })}
-                <div style={{ height: virtualRows.bottomPad }} aria-hidden="true" />
               </>
             )}
 
