@@ -7,6 +7,9 @@ interface ChatScrollbarProps {
   position: 'left' | 'right';
   onScrollToMessage?: (messageId: string) => void;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  /** Compact mode: hide off-edge until `revealed` slides it in. */
+  overlay?: boolean;
+  revealed?: boolean;
 }
 
 interface MessagePreview {
@@ -24,6 +27,8 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
   position,
   onScrollToMessage,
   scrollContainerRef,
+  overlay = false,
+  revealed = true,
 }) => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [preview, setPreview] = useState<MessagePreview | null>(null);
@@ -248,9 +253,15 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`absolute top-1/2 -translate-y-1/2 w-8 flex flex-col items-center ${
+      className={`absolute top-1/2 -translate-y-1/2 w-8 flex flex-col items-center transition-transform duration-300 ease-out ${
         position === 'left' ? 'left-4' : 'right-4'
-      } pointer-events-none`}
+      } pointer-events-none ${
+        overlay && !revealed
+          ? position === 'left'
+            ? '-translate-x-[250%]'
+            : 'translate-x-[250%]'
+          : ''
+      }`}
     >
       {/* The scrollbar track - scrollable independently */}
       <div

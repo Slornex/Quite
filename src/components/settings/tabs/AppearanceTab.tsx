@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Circle, Type, Contrast, MousePointer2, ZoomIn, Minimize, RotateCcw, AlignLeft, AlignRight } from 'lucide-react';
-import { FontId, ThemeId, ThemeMode, ScrollbarPosition } from '../../../types';
+import { Check, ChevronDown, Moon, Search, Sun, MonitorSmartphone, Circle, Type, Contrast, MousePointer2, ZoomIn, Minimize, RotateCcw } from 'lucide-react';
+import { FontId, ThemeId, ThemeMode } from '../../../types';
 import { FONTS, THEMES, resolveVariantMode, themePreview } from '../../../services/themes';
 import { DEFAULT_MESSAGE_WIDTH_SCALE, DEFAULT_TEXT_SIZE_SCALE } from '../../../services/storage';
 import { useDismissable } from '../../../hooks/useToasts';
@@ -13,7 +13,6 @@ interface AppearanceTabProps {
   smoothCursor?: boolean;
   textSizeScale?: number;
   messageWidthScale?: number;
-  scrollbarPosition?: ScrollbarPosition;
   onThemeSelect: (themeId: ThemeId) => void;
   onThemeModeSelect: (mode: ThemeMode) => void;
   onFontSelect: (fontId: FontId) => void;
@@ -21,7 +20,6 @@ interface AppearanceTabProps {
   onSmoothCursorToggle: (enabled: boolean) => void;
   onTextSizeScaleChange: (value: number) => void;
   onMessageWidthScaleChange: (value: number) => void;
-  onScrollbarPositionChange?: (position: ScrollbarPosition) => void;
 }
 
 const MODES: { id: ThemeMode; label: string; icon: React.ReactNode }[] = [
@@ -39,7 +37,6 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   smoothCursor = true,
   textSizeScale = DEFAULT_TEXT_SIZE_SCALE,
   messageWidthScale = DEFAULT_MESSAGE_WIDTH_SCALE,
-  scrollbarPosition = 'right',
   onThemeSelect,
   onThemeModeSelect,
   onFontSelect,
@@ -47,7 +44,6 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
   onSmoothCursorToggle,
   onTextSizeScaleChange,
   onMessageWidthScaleChange,
-  onScrollbarPositionChange,
 }) => {
   // Every theme has a dark and a light variant — previews show the variant
   // that the current mode setting resolves to.
@@ -312,39 +308,6 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = ({
           onChange={(e) => onMessageWidthScaleChange(parseFloat(e.target.value))}
           className="w-full h-1.5 bg-th-elevated rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-th-cta [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:transition-all [&::-webkit-slider-thumb]:duration-150 [&::-webkit-slider-thumb]:ease-out [&::-webkit-slider-thumb]:hover:bg-th-cta-hover"
         />
-      </div>
-
-      {/* Scrollbar position */}
-      <div className="flex flex-col gap-2">
-        <label className="text-[10px] text-th-faint font-medium uppercase tracking-wider">
-          Chat scrollbar position
-        </label>
-        <div className="flex gap-1.5 p-1 bg-th-panel border border-th-border rounded-xl w-fit">
-          {[
-            { id: 'right' as const, label: 'Right', icon: <AlignRight className="w-3.5 h-3.5" /> },
-            { id: 'left' as const, label: 'Left', icon: <AlignLeft className="w-3.5 h-3.5" /> },
-          ].map((opt) => {
-            const active = scrollbarPosition === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onScrollbarPositionChange?.(opt.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                  active
-                    ? 'bg-th-surface text-th-text shadow-sm border border-th-border-strong'
-                    : 'text-th-muted hover:text-th-text hover:bg-th-hover hover:border-th-border border border-transparent'
-                }`}
-              >
-                {opt.icon}
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-        <p className="text-[11px] text-th-faint">
-          Position of the custom chat scrollbar that shows message previews on hover.
-        </p>
       </div>
 
       {/* Theme picker — each theme has dark + light variants picked by mode */}

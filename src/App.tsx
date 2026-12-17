@@ -586,6 +586,7 @@ export default function App() {
             chat.handleSaveSettings(newSettings);
           }}
           scrollbarPosition={settings.scrollbarPosition ?? 'right'}
+          compact={isCompact}
         />
       </main>
 

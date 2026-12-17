@@ -742,7 +742,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 smoothCursor={formData.smoothCursor}
                 textSizeScale={formData.textSizeScale}
                 messageWidthScale={formData.messageWidthScale}
-                scrollbarPosition={formData.scrollbarPosition}
                 onThemeSelect={(themeId) =>
                   // Every theme has dark + light variants now, so picking a
                   // theme never needs to change the color-scheme mode.
@@ -766,9 +765,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onMessageWidthScaleChange={(value) =>
                   commitForm((prev) => ({ ...prev, messageWidthScale: value }))
                 }
-                onScrollbarPositionChange={(position) =>
-                  commitForm((prev) => ({ ...prev, scrollbarPosition: position }))
-                }
               />
             )}
 
@@ -781,6 +777,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 collapseThinking={formData.collapseThinking ?? true}
                 onCollapseThinkingChange={(enabled) =>
                   commitForm((prev) => ({ ...prev, collapseThinking: enabled }))
+                }
+                scrollbarPosition={formData.scrollbarPosition}
+                onScrollbarPositionChange={(position) =>
+                  commitForm((prev) => ({ ...prev, scrollbarPosition: position }))
                 }
               />
             )}

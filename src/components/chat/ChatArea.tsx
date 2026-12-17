@@ -87,6 +87,8 @@ interface ChatAreaProps {
   onTextSizeScaleChange?: (value: number) => void;
   onMessageWidthScaleChange?: (value: number) => void;
   scrollbarPosition?: 'left' | 'right';
+  /** Narrow window: scrollbar hides off-edge until hovered. */
+  compact?: boolean;
 }
 
 // Height guess for the virtualizer before ResizeObserver reports the real
@@ -202,6 +204,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   onTextSizeScaleChange,
   onMessageWidthScaleChange,
   scrollbarPosition = 'right',
+  compact = false,
 }) => {
   const scrollController = useChatScrollController({
     conversationId,
@@ -236,6 +239,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const scrollAnimRef = useRef(0);
   const userScrolledRef = useRef(false);
   const jumpSeqRef = useRef(0);
+  const [scrollbarPeek, setScrollbarPeek] = useState(false);
 
   // Keep the menu labels in sync whether window modes were toggled from the
   // menu or via the configurable keyboard shortcuts in App.
@@ -791,7 +795,13 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             userScrolledRef.current = true;
             scrollController.handleTouchMove();
           }}
-          className="chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6"
+          className={`chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 ${
+            compact && scrollbarPeek
+              ? scrollbarPosition === 'left'
+                ? 'chat-reveal-left'
+                : 'chat-reveal-right'
+              : ''
+          }`}
         >
           <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
             {messages.length === 0 ? (
@@ -938,14 +948,34 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         </div>
         </div>
 
-        {/* Custom side scrollbar */}
+        {/* Custom side scrollbar — in compact mode it hides off-edge and
+            slides in when the pointer enters the edge hover zone. */}
         {messages.length > 0 && scrollContainerReady && (
-          <ChatScrollbar
-            messages={messages}
-            position={scrollbarPosition}
-            onScrollToMessage={handleScrollToMessage}
-            scrollContainerRef={scrollRef}
-          />
+          compact ? (
+            <div
+              className={`absolute top-0 bottom-0 w-14 z-40 ${
+                scrollbarPosition === 'left' ? 'left-0' : 'right-0'
+              }`}
+              onMouseEnter={() => setScrollbarPeek(true)}
+              onMouseLeave={() => setScrollbarPeek(false)}
+            >
+              <ChatScrollbar
+                messages={messages}
+                position={scrollbarPosition}
+                onScrollToMessage={handleScrollToMessage}
+                scrollContainerRef={scrollRef}
+                overlay
+                revealed={scrollbarPeek}
+              />
+            </div>
+          ) : (
+            <ChatScrollbar
+              messages={messages}
+              position={scrollbarPosition}
+              onScrollToMessage={handleScrollToMessage}
+              scrollContainerRef={scrollRef}
+            />
+          )
         )}
 
         {/* Scroll to bottom button */}

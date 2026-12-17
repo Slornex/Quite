@@ -217,9 +217,29 @@ html[data-smooth-caret='on'] textarea:focus:not([data-native-caret]) {
 .chat-virtual-scroll {
   scrollbar-width: none;
   -ms-overflow-style: none;
+  transition: padding-left 250ms ease, padding-right 250ms ease;
 }
 .chat-virtual-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Compact mode: extra room on the scrollbar's side while it is revealed.
+   Bases mirror px-4 / sm:px-8; the extra 3.5rem covers its footprint. */
+.chat-reveal-right {
+  padding-right: calc(1rem + 3.5rem);
+}
+@media (min-width: 640px) {
+  .chat-reveal-right {
+    padding-right: calc(2rem + 3.5rem);
+  }
+}
+.chat-reveal-left {
+  padding-left: calc(1rem + 3.5rem);
+}
+@media (min-width: 640px) {
+  .chat-reveal-left {
+    padding-left: calc(2rem + 3.5rem);
+  }
 }
 .scrollbar-hidden {
   scrollbar-width: none;
