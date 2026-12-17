@@ -889,7 +889,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                     <div
                       key={m.id}
                       ref={virtualRows.registerRow(item.key)}
-                      className="min-w-0 pb-6 sm:pb-8"
+                      className="min-w-0 pb-9 sm:pb-10"
                       style={{
                         contentVisibility: 'auto',
                         containIntrinsicSize: `auto ${item.estimate}px`,
@@ -993,7 +993,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {messages.length > 0 && scrollContainerReady && (
           compact ? (
             <div
-              className={`absolute top-0 bottom-0 w-14 z-40 ${
+              className={`absolute top-0 bottom-0 w-10 z-40 ${
                 scrollbarPosition === 'left' ? 'left-0' : 'right-0'
               }`}
               onMouseEnter={() => setScrollbarPeek(true)}

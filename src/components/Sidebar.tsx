@@ -53,6 +53,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
+  // Keyboard navigation highlight within the filtered conversation list.
+  const [navId, setNavId] = useState<string | null>(null);
   
   // Resizable width state
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
@@ -228,6 +230,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return buckets.filter((b) => b.items.length > 0);
   }, [filtered]);
 
+  // Arrow-key order must match what's on screen: grouped buckets reorder
+  // `filtered`, so navigate the flattened visual order, not the raw list.
+  const navIds = useMemo(
+    () => grouped.flatMap((b) => b.items.map((c) => c.id)),
+    [grouped]
+  );
+
+  // Arrow keys navigate the chat list while the sidebar is open — including
+  // from the search field, so typing a query then arrowing walks the results.
+  // Enter opens the highlighted chat. Other text fields (composer, rename)
+  // keep their normal arrow behavior.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter')
+        return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const inField = !!target?.closest(
+        'input, textarea, select, [contenteditable="true"]'
+      );
+      const isSidebarSearch = !!target?.closest('[data-sidebar-search]');
+      if (inField && !isSidebarSearch) return;
+
+      if (e.key === 'Enter') {
+        if (navId) {
+          e.preventDefault();
+          onSelectConversation(navId);
+        }
+        return;
+      }
+
+      if (navIds.length === 0) return;
+      e.preventDefault();
+      setNavId((prev) => {
+        let idx = prev ? navIds.indexOf(prev) : navIds.indexOf(activeId ?? '');
+        if (idx === -1) idx = e.key === 'ArrowDown' ? -1 : navIds.length;
+        idx =
+          e.key === 'ArrowDown'
+            ? Math.min(idx + 1, navIds.length - 1)
+            : Math.max(idx - 1, 0);
+        return navIds[idx];
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, navIds, activeId, navId, onSelectConversation]);
+
+  // A new query invalidates the highlight; keep it across live conversation
+  // updates so streaming doesn't reset an in-progress navigation.
+  useEffect(() => setNavId(null), [query]);
+
+  // Keep the highlighted row visible inside the scrollable list.
+  useEffect(() => {
+    if (!navId) return;
+    const id = requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-conv-id="${navId}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [navId]);
+
   const handleStartRename = (conv: Conversation) => {
     setMenuState(null);
     skipBlurSaveRef.current = false;
@@ -336,7 +401,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                 }}
                 placeholder="Search chats"
-                className="w-full bg-th-input border border-th-border rounded-lg pl-8 pr-7 py-1.5 text-xs text-th-text placeholder:text-th-faint focus:outline-none focus:border-th-border-strong transition-colors"
+                className="w-full bg-th-input border border-th-border rounded-lg pl-8 pr-7 py-2 text-xs text-th-text placeholder:text-th-faint focus:outline-none focus:border-th-border-strong transition-colors"
               />
               {query && (
                 <button
@@ -371,6 +436,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 return (
                   <div
                     key={conv.id}
+                    data-conv-id={conv.id}
                     onClick={() => {
                       if (!isEditing) onSelectConversation(conv.id);
                     }}
@@ -384,9 +450,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       });
                     }}
                     className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all ${
-                      isActive
-                        ? 'bg-th-surface text-th-text font-medium shadow-[inset_2px_0_0_0_var(--th-accent)]'
-                        : 'text-th-muted hover:text-th-text-2 hover:bg-th-surface/60'
+                      conv.id === navId
+                        ? 'bg-th-elevated text-th-text ring-1 ring-inset ring-th-accent/60'
+                        : isActive
+                          ? 'bg-th-surface text-th-text font-medium shadow-[inset_2px_0_0_0_var(--th-accent)]'
+                          : 'text-th-muted hover:text-th-text-2 hover:bg-th-surface/60'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0 pr-1">

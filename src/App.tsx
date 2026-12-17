@@ -434,6 +434,8 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       // Don't scroll the chat out from under open pickers/modals.
       if (isSettingsOpen || diagramOpen || modelMenuOpen || systemRoleMenuOpen || isModalOpen()) return;
+      // Another handler (e.g. sidebar list navigation) already claimed this key.
+      if (e.defaultPrevented) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -444,6 +446,8 @@ export default function App() {
       if (!node) return;
 
       const k = e.key;
+      // With the sidebar open, arrows navigate the chat list instead.
+      if (isSidebarOpen && (k === 'ArrowUp' || k === 'ArrowDown')) return;
       if (k === 'ArrowUp' || k === 'w' || k === 'W') {
         held.add('up');
         e.preventDefault();
@@ -488,7 +492,7 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clear);
     };
-  }, [isSettingsOpen, diagramOpen, modelMenuOpen, systemRoleMenuOpen]);
+  }, [isSettingsOpen, diagramOpen, modelMenuOpen, systemRoleMenuOpen, isSidebarOpen]);
 
   // Hold the UI until the persisted db/settings finish loading — rendering
   // (or accepting input into) default state first would let pre-load actions

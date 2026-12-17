@@ -253,7 +253,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`absolute top-1/2 -translate-y-1/2 w-8 flex flex-col items-center transition-transform duration-300 ease-out ${
+      className={`absolute top-1/2 -translate-y-1/2 w-4 flex flex-col items-center transition-transform duration-300 ease-out ${
         position === 'left' ? 'left-4' : 'right-4'
       } pointer-events-none ${
         overlay && !revealed
