@@ -240,6 +240,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const userScrolledRef = useRef(false);
   const jumpSeqRef = useRef(0);
   const [scrollbarPeek, setScrollbarPeek] = useState(false);
+  const [chatShift, setChatShift] = useState({ dx: 0, s: 1 });
 
   // Keep the menu labels in sync whether window modes were toggled from the
   // menu or via the configurable keyboard shortcuts in App.
@@ -374,6 +375,39 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     [messages, isLoading, lastMessage?.id]
   );
   const virtualRows = useVirtualRows(scrollRef, rowItems);
+
+  // Compact-mode reveal: shrink + slide the chat column so it stays fully
+  // visible beside the revealed scrollbar. Pure transform — no reflow.
+  useEffect(() => {
+    if (!compact || !scrollbarPeek) {
+      setChatShift({ dx: 0, s: 1 });
+      return;
+    }
+    const el = scrollRef.current;
+    const col = el?.firstElementChild as HTMLElement | null;
+    if (!el || !col) return;
+    const SCROLLBAR_SPACE = 56; // scrollbar footprint + gap
+    const MARGIN = 8;
+    const measure = () => {
+      const er = el.getBoundingClientRect();
+      const cr = col.getBoundingClientRect();
+      if (cr.width <= 0) return;
+      const [leftBound, rightBound] =
+        scrollbarPosition === 'left'
+          ? [er.left + SCROLLBAR_SPACE + MARGIN, er.right - MARGIN]
+          : [er.left + MARGIN, er.right - SCROLLBAR_SPACE - MARGIN];
+      const availW = rightBound - leftBound;
+      const s = Math.min(1, Math.max(0.8, availW / cr.width));
+      const targetCenter = (leftBound + rightBound) / 2;
+      const dx = targetCenter - (cr.left + cr.right) / 2;
+      setChatShift({ dx, s });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(col);
+    return () => ro.disconnect();
+  }, [compact, scrollbarPeek, scrollbarPosition, messages.length]);
 
   const isOpeningChat =
     messages.length > 0 && !scrollController.isReady;
@@ -795,15 +829,17 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             userScrolledRef.current = true;
             scrollController.handleTouchMove();
           }}
-          className={`chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 ${
-            compact && scrollbarPeek
-              ? scrollbarPosition === 'left'
-                ? 'chat-reveal-left'
-                : 'chat-reveal-right'
-              : ''
-          }`}
+          className="chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6"
         >
-          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
+          <div
+            className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto transition-transform duration-300 ease-out"
+            style={{
+              transform:
+                chatShift.dx !== 0 || chatShift.s !== 1
+                  ? `translateX(${chatShift.dx}px) scale(${chatShift.s})`
+                  : undefined,
+            }}
+          >
             {messages.length === 0 ? (
               <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-6">
                 <div className="relative mb-6">
@@ -992,7 +1028,15 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         {/* Bottom Typing Area: input card with a connected curved shelf
             holding the model/role pickers underneath. */}
         <div className="px-4 py-3 sm:px-6 sm:py-4 bg-th-main">
-          <div className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto">
+          <div
+            className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto transition-transform duration-300 ease-out"
+            style={{
+              transform:
+                chatShift.dx !== 0 || chatShift.s !== 1
+                  ? `translateX(${chatShift.dx}px) scale(${chatShift.s})`
+                  : undefined,
+            }}
+          >
           <div className="relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
             <div className="relative">
               <textarea
