@@ -240,7 +240,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   const userScrolledRef = useRef(false);
   const jumpSeqRef = useRef(0);
   const [scrollbarPeek, setScrollbarPeek] = useState(false);
-  const [chatShift, setChatShift] = useState({ dx: 0, s: 1 });
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Keep the menu labels in sync whether window modes were toggled from the
   // menu or via the configurable keyboard shortcuts in App.
@@ -378,37 +378,73 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // via content-visibility. The hook still measures real heights for `offsets`.
   const virtualRows = useVirtualRows(scrollRef, rowItems, { windowed: false });
 
-  // Compact-mode reveal: shrink + slide the chat column so it stays fully
-  // visible beside the revealed scrollbar. Pure transform — no reflow.
+  // Compact-mode reveal: shrink + slide the chat columns so everything stays
+  // visible beside the revealed scrollbar. Driven by CSS vars on the root so
+  // scroll-tracking origin updates don't re-render; the messages column
+  // scales about the viewport center (transform-origin var) so tall chats
+  // don't appear to jump, and nothing is clipped — the scale always fits.
   useEffect(() => {
-    if (!compact || !scrollbarPeek) {
-      setChatShift({ dx: 0, s: 1 });
-      return;
-    }
+    const root = rootRef.current;
     const el = scrollRef.current;
-    const col = el?.firstElementChild as HTMLElement | null;
-    if (!el || !col) return;
-    const SCROLLBAR_SPACE = 56; // scrollbar footprint + gap
+    if (!compact || !scrollbarPeek || !root || !el) return;
+    const col = el.firstElementChild as HTMLElement | null;
+    if (!col) return;
+
+    const SCROLLBAR_SPACE = 40; // revealed bar footprint + gap
     const MARGIN = 8;
+    let raf = 0;
+
     const measure = () => {
       const er = el.getBoundingClientRect();
-      const cr = col.getBoundingClientRect();
-      if (cr.width <= 0) return;
+      const colW = col.offsetWidth;
+      if (!colW || !er.width) return;
       const [leftBound, rightBound] =
         scrollbarPosition === 'left'
           ? [er.left + SCROLLBAR_SPACE + MARGIN, er.right - MARGIN]
           : [er.left + MARGIN, er.right - SCROLLBAR_SPACE - MARGIN];
       const availW = rightBound - leftBound;
-      const s = Math.min(1, Math.max(0.8, availW / cr.width));
-      const targetCenter = (leftBound + rightBound) / 2;
-      const dx = targetCenter - (cr.left + cr.right) / 2;
-      setChatShift({ dx, s });
+      // Fit the column into the free region — no floor, so nothing clips.
+      const s = Math.min(1, availW / colW);
+      const colCenterX = er.left + col.offsetLeft + colW / 2;
+      const dx = (leftBound + rightBound) / 2 - colCenterX;
+      const oy = el.scrollTop + el.clientHeight / 2 - col.offsetTop;
+      root.style.setProperty('--chat-s', String(s));
+      root.style.setProperty('--chat-dx', `${dx}px`);
+      root.style.setProperty('--chat-oy', `${oy}px`);
     };
+
+    // Only the scale origin tracks scrollTop — s/dx are layout-stable.
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        const node = scrollRef.current;
+        const c = node?.firstElementChild as HTMLElement | null;
+        if (node && c && root.isConnected) {
+          root.style.setProperty(
+            '--chat-oy',
+            `${node.scrollTop + node.clientHeight / 2 - c.offsetTop}px`
+          );
+        }
+      });
+    };
+
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     ro.observe(col);
-    return () => ro.disconnect();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+      // Retract smoothly: animate s/dx back to identity while KEEPING the
+      // pinned --chat-oy — dropping it here would snap the origin to the
+      // element center mid-transition and make the chat appear to scroll.
+      // The var is inert at scale(1), so it can stay set until next peek.
+      root.style.setProperty('--chat-s', '1');
+      root.style.setProperty('--chat-dx', '0px');
+    };
   }, [compact, scrollbarPeek, scrollbarPosition, messages.length]);
 
   const isOpeningChat =
@@ -682,7 +718,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   }, [messages, conversationId, handleScrollToMessage]);
 
   return (
-    <div className="flex-1 flex h-full bg-th-main overflow-hidden">
+    <div ref={rootRef} className="flex-1 flex h-full bg-th-main overflow-hidden">
       <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
         {/* Title / Top status minimal bar */}
         <div
@@ -863,12 +899,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
           className="chat-virtual-scroll scrollbar-hidden scroll-instant flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6"
         >
           <div
+            data-chat-col="main"
             className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto transition-transform duration-300 ease-out"
             style={{
-              transform:
-                chatShift.dx !== 0 || chatShift.s !== 1
-                  ? `translateX(${chatShift.dx}px) scale(${chatShift.s})`
-                  : undefined,
+              transform: 'translateX(var(--chat-dx, 0px)) scale(var(--chat-s, 1))',
+              transformOrigin: '50% var(--chat-oy, 50%)',
             }}
           >
             {messages.length === 0 ? (
@@ -1062,12 +1097,10 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             holding the model/role pickers underneath. */}
         <div className="px-4 py-3 sm:px-6 sm:py-4 bg-th-main">
           <div
+            data-chat-col="composer"
             className="w-full min-w-0 max-w-full sm:max-w-2xl md:max-w-3xl mx-auto transition-transform duration-300 ease-out"
             style={{
-              transform:
-                chatShift.dx !== 0 || chatShift.s !== 1
-                  ? `translateX(${chatShift.dx}px) scale(${chatShift.s})`
-                  : undefined,
+              transform: 'translateX(var(--chat-dx, 0px)) scale(var(--chat-s, 1))',
             }}
           >
           <div className="relative rounded-2xl border border-th-border bg-th-surface shadow-lg focus-within:border-th-border-strong transition-colors overflow-hidden">
