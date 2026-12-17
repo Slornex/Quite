@@ -584,7 +584,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     });
   }, []);
 
-  const handleScrollToMessage = useCallback((messageId: string) => {
+  const handleScrollToMessage = useCallback((messageId: string, duration = 300) => {
     const el = scrollRef.current;
     if (!el) return;
 
@@ -607,8 +607,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     const targetTop = messageTop - el.clientHeight * 0.25;
     const adjustedTop = Math.max(0, targetTop);
 
-    // Fast ease-out animation (~300ms) so rapid steps feel quick and uniform
-    const animateTo = (to: number, duration: number) => {
+    // Fast ease-out animation so rapid steps feel quick and uniform;
+    // callers can pass a longer duration for a calmer glide.
+    const animateTo = (to: number, ms: number) => {
       if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
       const startTop = el.scrollTop;
       const dist = to - startTop;
@@ -618,7 +619,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       }
       const t0 = performance.now();
       const step = (now: number) => {
-        const p = Math.min(1, (now - t0) / duration);
+        const p = Math.min(1, (now - t0) / ms);
         const e = 1 - Math.pow(1 - p, 3); // ease-out cubic
         el.scrollTop = startTop + dist * e;
         if (p < 1) scrollAnimRef.current = requestAnimationFrame(step);
@@ -628,7 +629,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     };
 
     const dist = adjustedTop - el.scrollTop;
-    if (Math.abs(dist) >= 1) animateTo(adjustedTop, 300);
+    if (Math.abs(dist) >= 1) animateTo(adjustedTop, duration);
 
     // Correction passes: offsets mix measured heights with estimates, so
     // the landing spot can drift for never-visited rows. Once the target
@@ -651,6 +652,34 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     };
     setTimeout(correct, 380);
   }, [scrollController, rowItems, virtualRows]);
+
+  // Sending a message anchors the view on it: the send flow appends the user
+  // node and the assistant placeholder in ONE update, so detect freshly added
+  // message ids rather than checking the tail's role.
+  const msgTrackerRef = useRef<{
+    convId: string | null;
+    prevIds: Set<string>;
+    initialized: boolean;
+  }>({ convId: null, prevIds: new Set(), initialized: false });
+  useEffect(() => {
+    const convId = conversationId ?? null;
+    const tracker = msgTrackerRef.current;
+    if (tracker.convId !== convId || !tracker.initialized) {
+      // Conversation switch or first mount — record ids, never jump.
+      msgTrackerRef.current = {
+        convId,
+        prevIds: new Set(messages.map((m) => m.id)),
+        initialized: true,
+      };
+      return;
+    }
+    const fresh = messages.filter((m) => !tracker.prevIds.has(m.id));
+    tracker.prevIds = new Set(messages.map((m) => m.id));
+    const sent = [...fresh]
+      .reverse()
+      .find((m) => m.role === 'user' && !isCompressionCheckpoint(m));
+    if (sent) handleScrollToMessage(sent.id, 600);
+  }, [messages, conversationId, handleScrollToMessage]);
 
   return (
     <div className="flex-1 flex h-full bg-th-main overflow-hidden">
