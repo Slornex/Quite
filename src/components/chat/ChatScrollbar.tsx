@@ -174,6 +174,37 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
     [messagePairs]
   );
 
+  // Keep a line inside the track's limited height: scroll the track itself
+  // (never the chat or window) only when the line is about to leave view.
+  const ensureIndexVisible = useCallback((index: number) => {
+    const track = scrollRef.current;
+    if (!track) return;
+    const lineEl = track.querySelector<HTMLElement>(`[data-line-index="${index}"]`);
+    if (!lineEl) return;
+    const trackRect = track.getBoundingClientRect();
+    const lineRect = lineEl.getBoundingClientRect();
+    const PAD = 8;
+    let top = track.scrollTop;
+    if (lineRect.top < trackRect.top + PAD) {
+      top = track.scrollTop - (trackRect.top + PAD - lineRect.top);
+    } else if (lineRect.bottom > trackRect.bottom - PAD) {
+      top = track.scrollTop + (lineRect.bottom - (trackRect.bottom - PAD));
+    } else {
+      return; // already fully visible
+    }
+    const max = Math.max(0, track.scrollHeight - track.clientHeight);
+    track.scrollTo({
+      top: Math.max(0, Math.min(max, top)),
+      behavior: 'smooth',
+    });
+  }, []);
+
+  // The current-position highlight always stays inside the visible track —
+  // the track's own scroll follows it as the chat scrolls.
+  useEffect(() => {
+    if (currentIndex !== null) ensureIndexVisible(currentIndex);
+  }, [currentIndex, ensureIndexVisible]);
+
   const handleMouseLeave = useCallback(() => {
     setHoveredIndex(null);
     setPreview(null);
@@ -212,10 +243,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
       navIndexRef.current = next;
 
       onScrollToMessage(messagePairs[next].id);
-
-      // Keep the active line visible inside the scrollbar track
-      const lineEl = el.querySelector(`[data-line-index="${next}"]`);
-      lineEl?.scrollIntoView({ block: 'nearest' });
+      ensureIndexVisible(next);
 
       // Re-sync with real scroll position after the gesture goes idle
       if (wheelIdleRef.current) clearTimeout(wheelIdleRef.current);
@@ -230,7 +258,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
       el.removeEventListener('wheel', onWheel);
       if (wheelIdleRef.current) clearTimeout(wheelIdleRef.current);
     };
-  }, [messagePairs, onScrollToMessage]);
+  }, [messagePairs, onScrollToMessage, ensureIndexVisible]);
 
   // Calculate line width based on message content length
   const getLineWidth = (message: ChatMessage, assistant?: ChatMessage) => {
@@ -266,7 +294,7 @@ export const ChatScrollbar: React.FC<ChatScrollbarProps> = ({
       {/* The scrollbar track - scrollable independently */}
       <div
         ref={scrollRef}
-        className="w-full overflow-y-auto scrollbar-thin pointer-events-auto scroll-smooth"
+        className="w-full overflow-y-auto scrollbar-hidden pointer-events-auto scroll-smooth"
         style={{
           maxHeight: 'calc(100vh - 200px)',
         }}
