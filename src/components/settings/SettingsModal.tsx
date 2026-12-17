@@ -263,6 +263,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return;
       }
       e.preventDefault();
+      // Drop focus from the previously clicked tab button so arrow-key
+      // navigation doesn't leave a focus ring around it.
+      (document.activeElement as HTMLElement | null)?.blur?.();
       setCurrentTab((tab) => {
         const idx = TAB_ORDER.indexOf(tab);
         const delta = e.key === 'ArrowRight' ? 1 : -1;
