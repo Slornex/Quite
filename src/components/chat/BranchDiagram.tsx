@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ChatMessage } from '../../types';
 import {
-  layoutTree,
+  layoutTurns,
   isCompressionCheckpoint,
   type TreeLayoutNode,
   type TreeLayoutEdge,
@@ -83,7 +83,8 @@ const offsetDelta = (
 };
 
 interface MapLayerProps {
-  activePathIds: Set<string>;
+  /** Turn-node ids lying on the active path. */
+  activeIds: Set<string>;
   nodeOffsets: Map<string, { dx: number; dy: number }>;
   dragNode: DragNodeState;
   dragSubtreeIds: Set<string> | null;
@@ -94,17 +95,20 @@ interface MapLayerProps {
 // every edge and node — by far the heaviest part of the SVG.
 const MapEdges = React.memo(function MapEdges({
   edges,
-  activePathIds,
+  activeIds,
   nodeOffsets,
   dragNode,
   dragSubtreeIds,
   layoutSettled,
 }: MapLayerProps & { edges: TreeLayoutEdge[] }) {
+  // During a node drag the `d` transition would make connectors trail the
+  // nodes — drop it so edges track 1:1 and only glide on layout changes.
+  const liveDragging = Boolean(dragNode?.moved);
   return (
     <>
       {edges.map((edge) => {
         const active =
-          activePathIds.has(edge.parentId) && activePathIds.has(edge.childId);
+          activeIds.has(edge.parentId) && activeIds.has(edge.childId);
         // Endpoints follow any committed/live node offsets so connectors
         // stay attached while branches are dragged.
         const pOff = offsetDelta(edge.parentId, nodeOffsets, dragNode, dragSubtreeIds);
@@ -130,9 +134,9 @@ const MapEdges = React.memo(function MapEdges({
               // CSS `d` transitions the curve geometry itself, so edges
               // glide along with their nodes on layout changes.
               d: `path("${d}")`,
-              transition: layoutSettled
-                ? 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
-                : 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
+              transition: liveDragging || !layoutSettled
+                ? 'stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease'
+                : 'd 340ms cubic-bezier(0.22, 1, 0.36, 1), stroke 160ms ease, stroke-width 160ms ease, opacity 160ms ease',
             }}
           />
         );
@@ -158,7 +162,7 @@ interface MapNodesProps extends MapLayerProps {
 
 const MapNodes = React.memo(function MapNodes({
   nodes,
-  activePathIds,
+  activeIds,
   selectedId,
   hoveredId,
   forkIds,
@@ -178,14 +182,18 @@ const MapNodes = React.memo(function MapNodes({
   return (
     <>
       {nodes.map((node) => {
-        const id = node.message.id;
-        const active = activePathIds.has(id);
+        const id = node.id;
+        const active = activeIds.has(id);
         const isSelected = selectedId === id;
         const isHovered = hoveredId === id;
         const isFork = forkIds.has(id);
         const isMatch = matchIds.has(id);
-        const isCompressed = isCompressionCheckpoint(node.message);
-        const isCheckpoint = Boolean(node.message.isCheckpoint && !isCompressed);
+        const flagMsgs = [node.prompt, node.reply, node.message].filter(
+          (m): m is ChatMessage => Boolean(m)
+        );
+        const isCompressed = flagMsgs.some((m) => isCompressionCheckpoint(m));
+        const isCheckpoint =
+          !isCompressed && flagMsgs.some((m) => Boolean(m.isCheckpoint));
         const nodeOff = offsetDelta(id, nodeOffsets, dragNode, dragSubtreeIds);
         const liveDragging = Boolean(dragNode?.moved && dragSubtreeIds?.has(id));
 
@@ -429,7 +437,33 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     []
   );
 
-  const layout = useMemo(() => layoutTree(messages), [messages]);
+  const layout = useMemo(() => layoutTurns(messages), [messages]);
+
+  // Node ids (turn ids) whose representative message is on the active path.
+  const activeNodeIds = useMemo(
+    () =>
+      new Set(
+        layout.nodes
+          .filter((n) => activePathIds.has(n.message.id))
+          .map((n) => n.id)
+      ),
+    [layout, activePathIds]
+  );
+
+  // Message id → containing turn-node id (first wins for shared prompts).
+  const turnIdByMsg = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const n of layout.nodes) {
+      for (const m of [n.message, n.prompt, n.reply]) {
+        if (m && !map.has(m.id)) map.set(m.id, n.id);
+      }
+    }
+    return map;
+  }, [layout]);
+
+  const selectedNode = selectedId
+    ? (layout.nodes.find((n) => n.id === selectedId) ?? null)
+    : null;
 
   // Ids of the dragged node plus every descendant — the "branch" that moves
   // as a unit so edges stay attached.
@@ -479,18 +513,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     };
   };
 
+  // Branch points in turn space: a node with more than one child turn.
   const forkIds = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const m of messages) {
-      if (!m.parentId) continue;
-      counts.set(m.parentId, (counts.get(m.parentId) ?? 0) + 1);
+    for (const e of layout.edges) {
+      counts.set(e.parentId, (counts.get(e.parentId) ?? 0) + 1);
     }
     const ids = new Set<string>();
     counts.forEach((n, id) => {
       if (n > 1) ids.add(id);
     });
     return ids;
-  }, [messages]);
+  }, [layout]);
 
   // Matching messages in conversation order — powers both the node glow and
   // the prev/next result navigation.
@@ -500,10 +534,21 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     return messages.filter((m) => m.content.toLowerCase().includes(q));
   }, [query, messages]);
 
-  const matchIds = useMemo(
-    () => new Set(searchMatches.map((m) => m.id)),
-    [searchMatches]
-  );
+  // Turn nodes containing a matching message (prompt or reply side).
+  const matchIds = useMemo(() => {
+    const msgIds = new Set(searchMatches.map((m) => m.id));
+    const ids = new Set<string>();
+    for (const n of layout.nodes) {
+      if (
+        msgIds.has(n.message.id) ||
+        (n.prompt && msgIds.has(n.prompt.id)) ||
+        (n.reply && msgIds.has(n.reply.id))
+      ) {
+        ids.add(n.id);
+      }
+    }
+    return ids;
+  }, [searchMatches, layout]);
 
   useEffect(() => setMatchIndex(0), [query]);
 
@@ -555,7 +600,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     let nodesIdle = '';
     for (const n of layout.nodes) {
       const d = `M${toX(n.x)} ${toY(n.y)}${dot}`;
-      if (activePathIds.has(n.message.id)) nodesActive += d;
+      if (activeNodeIds.has(n.id)) nodesActive += d;
       else nodesIdle += d;
     }
 
@@ -567,7 +612,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       toX,
       toY,
     };
-  }, [layout, viewSize, activePathIds]);
+  }, [layout, viewSize, activeNodeIds]);
 
   // Viewport rectangle inside the minimap — the only part that changes
   // during pan/zoom, and it's just a few clamp() calls.
@@ -618,7 +663,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
 
   // Center the main view on a node (used by search result navigation).
   const centerOnNode = (id: string) => {
-    const node = layout.nodes.find((n) => n.message.id === id);
+    const node = layout.nodes.find((n) => n.id === id);
     if (!node || !viewSize.w || !viewSize.h) return;
     const off = offsetFor(id);
     const wx = node.x + off.dx;
@@ -637,25 +682,18 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     if (!len) return;
     const next = (((matchIndex + dir) % len) + len) % len;
     setMatchIndex(next);
-    centerOnNode(searchMatches[next].id);
+    const turnId = turnIdByMsg.get(searchMatches[next].id);
+    if (turnId) centerOnNode(turnId);
   };
 
   // Stable node interaction callbacks — kept referentially constant so the
   // memoized MapNodes layer only re-renders when its data props change.
   const handleNodeDown = useCallback(
-    (id: string, e: React.PointerEvent<SVGGElement>) => {
+    (_id: string, e: React.PointerEvent<SVGGElement>) => {
+      // Nodes aren't draggable — just keep the press from starting a canvas
+      // pan and reset the click-suppression flag.
       e.stopPropagation();
       suppressClickRef.current = false;
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-      dragRef.current = {
-        id,
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        dx: 0,
-        dy: 0,
-        moved: false,
-      };
     },
     []
   );
@@ -810,9 +848,10 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  const openForkDialog = (messageId: string) => {
+  const openForkDialog = (messageId: string, snippetOverride?: string) => {
     const msg = messages.find((m) => m.id === messageId);
     const snippet =
+      snippetOverride ||
       (msg?.role === 'user' ? msg.content : undefined) ||
       conversationTitle ||
       'Forked chat';
@@ -830,7 +869,8 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           : [
               branchToNode(
                 messages,
-                selectedId ?? messages[messages.length - 1]?.id
+                selectedNode?.message.id ??
+                  messages[messages.length - 1]?.id
               ),
             ];
       const ext = exportFormat === 'json' ? 'json' : 'md';
@@ -882,15 +922,14 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       last = now;
       const held = heldPanKeys.current;
       if (held.size && !panRef.current) {
-        const boost = held.has('shift') ? 2.2 : 1;
         let dx = 0;
         let dy = 0;
-        if (held.has('ArrowLeft') || held.has('a') || held.has('A')) dx -= 1;
-        if (held.has('ArrowRight') || held.has('d') || held.has('D')) dx += 1;
-        if (held.has('ArrowUp') || held.has('w') || held.has('W')) dy -= 1;
-        if (held.has('ArrowDown') || held.has('s') || held.has('S')) dy += 1;
+        if (held.has('ArrowLeft') || held.has('a') || held.has('A')) dx += 1;
+        if (held.has('ArrowRight') || held.has('d') || held.has('D')) dx -= 1;
+        if (held.has('ArrowUp') || held.has('w') || held.has('W')) dy += 1;
+        if (held.has('ArrowDown') || held.has('s') || held.has('S')) dy -= 1;
         const len = Math.hypot(dx, dy) || 1;
-        const step = SPEED * boost * dt;
+        const step = SPEED * dt;
         setAnimating(false);
         setView((v) => ({
           ...v,
@@ -906,11 +945,27 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
       'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
       'a', 'A', 'd', 'D', 'w', 'W', 's', 'S',
     ]);
-    const isPanKey = (key: string) => PAN_KEYS.has(key) || key === 'Shift';
-    const keyName = (key: string) => (key === 'Shift' ? 'shift' : key);
+    const isPanKey = (key: string) => PAN_KEYS.has(key);
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      const typing = !!target?.closest(
+        'input, textarea, select, [contenteditable="true"]'
+      );
+      // Space zooms in, Shift zooms out — one step per keypress, holding the
+      // key repeats via keydown auto-repeat.
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !typing) {
+        if (e.key === ' ') {
+          e.preventDefault();
+          zoomBy(1.15);
+          return;
+        }
+        if (e.key === 'Shift') {
+          e.preventDefault();
+          zoomBy(0.87);
+          return;
+        }
+      }
       // The map's own search shortcut (default "/") focuses the search box.
       // It only exists while the map is open, and App skips its composer
       // shortcut while the map is open, so the two never conflict.
@@ -926,14 +981,13 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
         el.select();
         return;
       }
-      if (!isPanKey(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (target?.closest('input, textarea, select, [contenteditable="true"]'))
+      if (!isPanKey(e.key) || e.ctrlKey || e.metaKey || e.altKey || typing)
         return;
       e.preventDefault();
-      heldPanKeys.current.add(keyName(e.key));
+      heldPanKeys.current.add(e.key);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      heldPanKeys.current.delete(keyName(e.key));
+      heldPanKeys.current.delete(e.key);
     };
     const clear = () => heldPanKeys.current.clear();
 
@@ -1033,8 +1087,13 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
     if (p) setPos(p);
   };
 
-  const selected = selectedId
-    ? messages.find((m) => m.id === selectedId) ?? null
+  const selected = selectedNode?.message ?? null;
+  // Message carrying the checkpoint/compression flags for the selected node.
+  const selectedFlagMsg = selectedNode
+    ? ([selectedNode.prompt, selectedNode.reply, selectedNode.message].find(
+        (m): m is ChatMessage =>
+          Boolean(m && (m.isCheckpoint || isCompressionCheckpoint(m)))
+      ) ?? selectedNode.message)
     : null;
 
   if (!isOpen) return null;
@@ -1059,14 +1118,6 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           className="h-12 px-4 flex items-center gap-3 border-b border-th-border-subtle bg-th-sidebar cursor-grab active:cursor-grabbing select-none shrink-0"
         >
           <GitFork className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span className="text-xs font-semibold text-th-text shrink-0">
-            Conversation map
-          </span>
-          {conversationTitle && (
-            <span className="text-[11px] text-th-muted truncate min-w-0">
-              {conversationTitle}
-            </span>
-          )}
 
           {/* Search across every branch; matches glow on the map.
               Arrows on the right cycle through results. */}
@@ -1262,7 +1313,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                   transformOrigin: '0 0',
                   willChange: 'transform',
                   transition: animating
-                    ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    ? 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)'
                     : 'none',
                 }}
               >
@@ -1294,7 +1345,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
 
                 <MapEdges
                   edges={layout.edges}
-                  activePathIds={activePathIds}
+                  activeIds={activeNodeIds}
                   nodeOffsets={nodeOffsets}
                   dragNode={dragNode}
                   dragSubtreeIds={dragSubtreeIds}
@@ -1302,7 +1353,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                 />
                 <MapNodes
                   nodes={layout.nodes}
-                  activePathIds={activePathIds}
+                  activeIds={activeNodeIds}
                   selectedId={selectedId}
                   hoveredId={hovered?.id ?? null}
                   forkIds={forkIds}
@@ -1326,8 +1377,14 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
           {/* Hover tooltip */}
           {hovered &&
             (() => {
-              const m = messages.find((x) => x.id === hovered.id);
-              if (!m) return null;
+              const node = layout.nodes.find((n) => n.id === hovered.id);
+              if (!node) return null;
+              const flagMsg =
+                ([node.prompt, node.reply, node.message].find(
+                  (m): m is ChatMessage =>
+                    Boolean(m && (m.isCheckpoint || isCompressionCheckpoint(m)))
+                ) as ChatMessage | undefined) ?? node.message;
+              const isPair = Boolean(node.reply);
               const left = Math.max(
                 8,
                 Math.min(hovered.clientX + 16, window.innerWidth - 292)
@@ -1345,23 +1402,50 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
                     transform: placeAbove ? 'translateY(-100%)' : undefined,
                   }}
                 >
-                  <div className="text-[10px] uppercase tracking-wide text-th-muted mb-1 flex items-center gap-1.5">
-                    {isCompressionCheckpoint(m) ? (
-                      <span className="text-amber-500 font-semibold">
-                        Compression Checkpoint · {m.compressedCount} msgs
-                      </span>
-                    ) : (
-                      <>
-                        <span>{roleLabel(m.role)}</span>
-                        {m.isCheckpoint && (
-                          <span className="text-sky-500 font-semibold">· Checkpoint</span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <p className="text-[11px] leading-4 text-th-text max-h-36 overflow-hidden whitespace-pre-wrap break-words">
-                    {m.content || '(empty message)'}
-                  </p>
+                  {(isCompressionCheckpoint(flagMsg) ||
+                    flagMsg.isCheckpoint ||
+                    !isPair) && (
+                    <div className="text-[10px] uppercase tracking-wide text-th-muted mb-1 flex items-center gap-1.5">
+                      {isCompressionCheckpoint(flagMsg) ? (
+                        <span className="text-amber-500 font-semibold">
+                          Compression Checkpoint · {flagMsg.compressedCount} msgs
+                        </span>
+                      ) : (
+                        <>
+                          {!isPair && (
+                            <span>{roleLabel(node.message.role)}</span>
+                          )}
+                          {flagMsg.isCheckpoint && (
+                            <span className="text-sky-500 font-semibold">· Checkpoint</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                  {isPair ? (
+                    <div className="space-y-1.5">
+                      <div>
+                        <div className="text-[9px] uppercase tracking-wide text-th-faint mb-0.5">
+                          {roleLabel(node.prompt!.role)}
+                        </div>
+                        <p className="text-[11px] leading-4 text-th-text max-h-24 overflow-hidden whitespace-pre-wrap break-words">
+                          {node.prompt!.content || '(empty message)'}
+                        </p>
+                      </div>
+                      <div>
+                        <div className="text-[9px] uppercase tracking-wide text-th-faint mb-0.5">
+                          {roleLabel(node.reply!.role)}
+                        </div>
+                        <p className="text-[11px] leading-4 text-th-text max-h-24 overflow-hidden whitespace-pre-wrap break-words">
+                          {node.reply!.content || '(empty message)'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] leading-4 text-th-text max-h-36 overflow-hidden whitespace-pre-wrap break-words">
+                      {node.message.content || '(empty message)'}
+                    </p>
+                  )}
                 </div>,
                 document.body
               );
@@ -1432,50 +1516,71 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
 
         {/* Footer: selected node actions */}
         <div className="h-[76px] px-4 flex items-center gap-3 border-t border-th-border-subtle bg-th-sidebar shrink-0">
-          {selected ? (
+          {selectedNode ? (
             <>
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] uppercase tracking-wide text-th-muted mb-0.5 flex items-center gap-1.5">
-                  {isCompressionCheckpoint(selected) ? (
+                  {selectedFlagMsg && isCompressionCheckpoint(selectedFlagMsg) ? (
                     <span className="text-amber-500 font-semibold flex items-center gap-1">
                       <Shrink className="w-3 h-3" />
-                      Compression Checkpoint · {selected.compressedCount} messages
+                      Compression Checkpoint · {selectedFlagMsg.compressedCount} messages
                     </span>
                   ) : (
                     <>
-                      <span>{roleLabel(selected.role)}</span>
-                      {selected.isCheckpoint && (
+                      <span>
+                        {selectedNode.reply
+                          ? `${roleLabel(selectedNode.prompt!.role)} → ${roleLabel(selectedNode.reply.role)}`
+                          : roleLabel(selected!.role)}
+                      </span>
+                      {selectedFlagMsg?.isCheckpoint && (
                         <span className="text-sky-500 font-semibold">· Checkpoint</span>
                       )}
                     </>
                   )}
                 </div>
-                <p className="text-xs leading-5 text-th-text-2 truncate">
-                  {selected.content || '(empty message)'}
-                </p>
+                {selectedNode.reply ? (
+                  <div className="space-y-0.5">
+                    <p className="text-xs leading-5 text-th-text-2 truncate">
+                      <span className="text-th-faint">You: </span>
+                      {selectedNode.prompt?.content || '(empty message)'}
+                    </p>
+                    <p className="text-xs leading-5 text-th-text-2 truncate">
+                      <span className="text-th-faint">Assistant: </span>
+                      {selectedNode.reply.content || '(empty message)'}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs leading-5 text-th-text-2 truncate">
+                    {selected?.content || '(empty message)'}
+                  </p>
+                )}
               </div>
-              {onToggleCheckpoint && !isCompressionCheckpoint(selected) && (
+              {onToggleCheckpoint &&
+                selectedFlagMsg &&
+                !isCompressionCheckpoint(selectedFlagMsg) && (
                 <button
-                  onClick={() => onToggleCheckpoint(selected.id)}
+                  onClick={() => onToggleCheckpoint(selectedFlagMsg.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg transition-colors cursor-pointer shrink-0 ${
-                    selected.isCheckpoint
+                    selectedFlagMsg.isCheckpoint
                       ? 'bg-sky-500/15 text-sky-500 hover:bg-sky-500/25'
                       : 'text-th-text-2 bg-th-surface hover:bg-th-elevated'
                   }`}
                 >
-                  <Bookmark className={`w-3.5 h-3.5 ${selected.isCheckpoint ? 'fill-current' : ''}`} />
-                  {selected.isCheckpoint ? 'Checkpoint saved' : 'Set checkpoint'}
+                  <Bookmark className={`w-3.5 h-3.5 ${selectedFlagMsg.isCheckpoint ? 'fill-current' : ''}`} />
+                  {selectedFlagMsg.isCheckpoint ? 'Checkpoint saved' : 'Set checkpoint'}
                 </button>
               )}
               <button
-                onClick={() => onSelectBranch(selected.id)}
+                onClick={() => onSelectBranch(selected!.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg text-th-text-2 bg-th-surface hover:bg-th-elevated transition-colors cursor-pointer shrink-0"
               >
                 <CornerDownRight className="w-3.5 h-3.5" />
                 Jump to branch
               </button>
               <button
-                onClick={() => openForkDialog(selected.id)}
+                onClick={() =>
+                  openForkDialog(selected!.id, selectedNode.prompt?.content)
+                }
                 className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] rounded-lg bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25 transition-colors cursor-pointer shrink-0"
               >
                 <GitFork className="w-3.5 h-3.5" />
@@ -1484,7 +1589,7 @@ export const BranchDiagram: React.FC<BranchDiagramProps> = ({
             </>
           ) : (
             <p className="text-[11px] text-th-faint">
-              Hover a dot to read its message · drag a dot to move its branch · scroll to zoom · drag canvas to pan
+              Hover a dot to read its message · scroll, Space, or Shift to zoom
             </p>
           )}
         </div>

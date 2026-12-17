@@ -263,7 +263,14 @@ export function migrateConversation(conv: Conversation): Conversation {
 /* ------------------------------------------------------------------ */
 
 export interface TreeLayoutNode {
+  /** Node key — the message id for layoutTree, a synthetic turn id for layoutTurns. */
+  id: string;
+  /** Representative (deepest) message — reply for exchange nodes. */
   message: ChatMessage;
+  /** Prompt side of an exchange node (user → assistant pair). */
+  prompt?: ChatMessage;
+  /** Reply side of an exchange node. */
+  reply?: ChatMessage;
   x: number;
   y: number;
   depth: number;
@@ -293,30 +300,34 @@ export interface TreeLayout {
 export const LEVEL_SPACING = 120;
 export const LEAF_SPACING = 80;
 
+interface LayoutItem {
+  id: string;
+  parentId: string | null;
+}
+
 /**
  * Tidy vertical tree layout: each level is a row, siblings share a row and
  * parents are centred above their children. Leaves get evenly spaced slots.
  */
-export function layoutTree(messages: ChatMessage[]): TreeLayout {
-  const children = new Map<string | null, ChatMessage[]>();
-  for (const m of messages) {
-    const key = m.parentId ?? null;
-    const list = children.get(key);
-    if (list) list.push(m);
-    else children.set(key, [m]);
+function tidyPositions(items: LayoutItem[]) {
+  const children = new Map<string | null, LayoutItem[]>();
+  for (const it of items) {
+    const list = children.get(it.parentId);
+    if (list) list.push(it);
+    else children.set(it.parentId, [it]);
   }
 
   const positions = new Map<string, { x: number; y: number; depth: number }>();
   const seen = new Set<string>();
   let cursor = 0;
 
-  const walk = (m: ChatMessage, depth: number): number => {
-    const existing = positions.get(m.id);
-    if (seen.has(m.id)) return existing ? existing.x : cursor;
-    seen.add(m.id);
+  const walk = (it: LayoutItem, depth: number): number => {
+    const existing = positions.get(it.id);
+    if (seen.has(it.id)) return existing ? existing.x : cursor;
+    seen.add(it.id);
 
     const y = depth * LEVEL_SPACING;
-    const kids = (children.get(m.id) ?? []).filter((k) => !seen.has(k.id));
+    const kids = (children.get(it.id) ?? []).filter((k) => !seen.has(k.id));
 
     let x: number;
     if (kids.length === 0) {
@@ -327,33 +338,51 @@ export function layoutTree(messages: ChatMessage[]): TreeLayout {
       x = (centers[0] + centers[centers.length - 1]) / 2;
     }
 
-    positions.set(m.id, { x, y, depth });
+    positions.set(it.id, { x, y, depth });
     return x;
   };
 
   for (const root of children.get(null) ?? []) walk(root, 0);
   // Nodes whose parent is missing still need to render.
-  for (const m of messages) {
-    if (!seen.has(m.id)) {
-      walk(m, 0);
+  for (const it of items) {
+    if (!seen.has(it.id)) {
+      walk(it, 0);
       cursor += LEAF_SPACING * 0.5;
     }
   }
+  return positions;
+}
 
+function finishLayout(
+  entries: (LayoutItem & {
+    message: ChatMessage;
+    prompt?: ChatMessage;
+    reply?: ChatMessage;
+  })[],
+  positions: Map<string, { x: number; y: number; depth: number }>
+): TreeLayout {
   const nodes: TreeLayoutNode[] = [];
   const edges: TreeLayoutEdge[] = [];
 
-  for (const m of messages) {
-    const p = positions.get(m.id);
+  for (const e of entries) {
+    const p = positions.get(e.id);
     if (!p) continue;
-    nodes.push({ message: m, x: p.x, y: p.y, depth: p.depth });
+    nodes.push({
+      id: e.id,
+      message: e.message,
+      prompt: e.prompt,
+      reply: e.reply,
+      x: p.x,
+      y: p.y,
+      depth: p.depth,
+    });
 
-    const parent = m.parentId ? positions.get(m.parentId) : undefined;
-    if (parent) {
+    const parent = e.parentId ? positions.get(e.parentId) : undefined;
+    if (parent && e.parentId) {
       edges.push({
-        id: `${m.parentId}->${m.id}`,
-        parentId: m.parentId as string,
-        childId: m.id,
+        id: `${e.parentId}->${e.id}`,
+        parentId: e.parentId,
+        childId: e.id,
         x1: parent.x,
         y1: parent.y,
         x2: p.x,
@@ -383,4 +412,116 @@ export function layoutTree(messages: ChatMessage[]): TreeLayout {
     width: maxX - minX,
     height: maxY - minY,
   };
+}
+
+export function layoutTree(messages: ChatMessage[]): TreeLayout {
+  const items: LayoutItem[] = messages.map((m) => ({
+    id: m.id,
+    parentId: m.parentId ?? null,
+  }));
+  const positions = tidyPositions(items);
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  return finishLayout(
+    items.map((it) => ({
+      ...it,
+      message: byId.get(it.id)!,
+    })),
+    positions
+  );
+}
+
+/**
+ * Exchange layout: each user prompt and its assistant reply collapse into a
+ * single node, so a conversation of N messages renders ~N/2 dots. A prompt
+ * with several reply variants produces one sibling node per variant (the
+ * branch structure is preserved); prompts without a reply, non-paired
+ * messages, and checkpoints stay as solo nodes.
+ */
+export function layoutTurns(messages: ChatMessage[]): TreeLayout {
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const kids = new Map<string, ChatMessage[]>();
+  for (const m of messages) {
+    if (!m.parentId) continue;
+    const list = kids.get(m.parentId);
+    if (list) list.push(m);
+    else kids.set(m.parentId, [m]);
+  }
+
+  // An assistant message merges into a turn node when its parent is a user
+  // prompt — the standard prompt → reply edge.
+  const isAbsorbed = (m: ChatMessage) =>
+    m.role === 'assistant' &&
+    !!m.parentId &&
+    byId.get(m.parentId)?.role === 'user';
+
+  interface Turn {
+    id: string;
+    rawParentId: string | null;
+    message: ChatMessage;
+    prompt?: ChatMessage;
+    reply?: ChatMessage;
+  }
+
+  const turns: Turn[] = [];
+  const turnOfAbsorbed = new Map<string, string>();
+  const pairTurnsByUser = new Map<string, string[]>();
+
+  for (const m of messages) {
+    if (isAbsorbed(m)) {
+      const p = byId.get(m.parentId!)!;
+      const id = `${p.id}~${m.id}`;
+      turnOfAbsorbed.set(m.id, id);
+      const list = pairTurnsByUser.get(p.id);
+      if (list) list.push(id);
+      else pairTurnsByUser.set(p.id, [id]);
+      turns.push({
+        id,
+        rawParentId: p.parentId ?? null,
+        message: m,
+        prompt: p,
+        reply: m,
+      });
+    } else if (
+      m.role === 'user' &&
+      (kids.get(m.id) ?? []).some((k) => isAbsorbed(k))
+    ) {
+      // The prompt lives inside each of its pair nodes — no solo node.
+      continue;
+    } else {
+      turns.push({
+        id: `s:${m.id}`,
+        rawParentId: m.parentId ?? null,
+        message: m,
+      });
+    }
+  }
+
+  // Map a raw message parentId onto the turn that contains it.
+  const resolveParent = (raw: string | null): string | null => {
+    if (!raw) return null;
+    const pm = byId.get(raw);
+    if (!pm) return null;
+    if (isAbsorbed(pm)) return turnOfAbsorbed.get(pm.id) ?? null;
+    if (pm.role === 'user') {
+      const list = pairTurnsByUser.get(pm.id);
+      if (list?.length) return list[0];
+    }
+    return `s:${pm.id}`;
+  };
+
+  const items = turns.map((t) => ({
+    id: t.id,
+    parentId: resolveParent(t.rawParentId),
+  }));
+  const positions = tidyPositions(items);
+  return finishLayout(
+    turns.map((t, i) => ({
+      id: items[i].id,
+      parentId: items[i].parentId,
+      message: t.message,
+      prompt: t.prompt,
+      reply: t.reply,
+    })),
+    positions
+  );
 }
