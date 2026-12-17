@@ -26,6 +26,11 @@
 | `npm run preview` | Previews the production Vite build |
 | `npm run pack:win` | Builds and packages an unpacked Windows directory in `release/windows/` |
 | `npm run dist:win` | Builds and packages the Windows NSIS installer and portable archives in `release/windows/` |
+| `npm run release:patch` | Bumps the patch version (`npm version patch`), commits `chore: release vX.Y.Z`, and tags `vX.Y.Z` |
+| `npm run release:minor` | Same as above for a minor bump |
+| `npm run release:major` | Same as above for a major bump |
+
+`package.json` is the single source of truth for the app version — the renderer (`__APP_VERSION__`), Electron (`app.getVersion()`), electron-builder artifacts, and the NSIS installer all read it automatically. `npm version` also syncs `package-lock.json`; it requires a clean working tree.
 
 ## Icon Generation
 

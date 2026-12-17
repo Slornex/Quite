@@ -30,11 +30,12 @@ Choose from seven theme families with dark and light variants, or select **OLED 
 
 ## Search, navigation, and shortcuts
 
-- Search chats from the sidebar; search within the conversation map to find nodes.
+- Search chats from the sidebar; search within the conversation map to find nodes. With the sidebar open, `ArrowUp`/`ArrowDown` step through the list (including search results) and `Enter` opens the highlighted chat.
+- A custom scrollbar on the chat's edge shows one line per exchange — hover for a preview, click or wheel to jump, and pick its side in **Settings → Personalization**.
 - Scroll position and selected conversation state are persisted locally.
 - Rebind shortcuts in **Settings → Shortcuts**. Defaults include `Ctrl+N` for a new chat, `Ctrl+/` for chat search, `Ctrl+.` for compression, and `Ctrl+[` / `Ctrl+]` for next and previous chat.
 - `Escape` closes the topmost open UI layer; `Ctrl+K` toggles compact mode by default.
 
 ## Updates
 
-Quite checks for updates on startup and from **Settings → About**. Downloads require user confirmation. A verified fallback installer applies automatically on quit; the update dialog also offers an explicit **Install on Quit** option. If an installer cannot be verified automatically, Quite opens the GitHub release page instead. See [Development & Building](./development.md) for release artifact details.
+Quite checks for updates on startup and from **Settings → About**. After an update, the release notes appear once and must be acknowledged before the popup closes. Downloads require user confirmation. A verified fallback installer applies automatically on quit; the update dialog also offers an explicit **Install on Quit** option. If an installer cannot be verified automatically, Quite opens the GitHub release page instead. See [Development & Building](./development.md) for release artifact details.

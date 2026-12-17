@@ -9,12 +9,12 @@ import { useChat } from './hooks/useChat';
 import { useUpdater } from './hooks/useUpdater';
 import { Sidebar } from './components/Sidebar';
 import { ChatArea } from './components/chat/ChatArea';
-import { MarkdownContent } from './components/markdown/MarkdownContent';
-import { Modal, isModalOpen, onModalStackChange } from './components/common/Modal';
+import { isModalOpen, onModalStackChange } from './components/common/Modal';
 import { Toast } from './components/common/Toast';
 import { TextCaret } from './components/common/TextCaret';
 import { ThemedTooltip } from './components/common/ThemedTooltip';
-import { Sparkles, RefreshCw, RotateCcw } from 'lucide-react';
+import { UpdatedModal } from './components/update/UpdatedModal';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 
 // Heavy modals are code-split: they only download when first opened.
 const SettingsModal = lazy(() =>
@@ -649,26 +649,11 @@ export default function App() {
       )}
 
       {updatedModal && (
-        <Modal onClose={dismissUpdatedModal} backdropClassName="z-[80] bg-black/70" panelClassName="w-[440px] max-w-[90vw] p-5">
-          <div className="flex items-center gap-2.5 mb-2 text-emerald-500">
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <h3 className="text-sm font-semibold text-th-text">
-              Quite Updated to v{updatedModal.version}
-            </h3>
-          </div>
-          <div className="max-h-56 overflow-y-auto pr-1 text-xs text-th-text-2 mb-5">
-            <MarkdownContent content={updatedModal.notes} />
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={dismissUpdatedModal}
-              className="px-4 py-1.5 text-xs rounded-lg bg-th-cta text-th-cta-text hover:bg-th-cta-hover transition-colors font-medium cursor-pointer"
-            >
-              OK
-            </button>
-          </div>
-        </Modal>
+        <UpdatedModal
+          version={updatedModal.version}
+          notes={updatedModal.notes}
+          onClose={dismissUpdatedModal}
+        />
       )}
 
       {settings.smoothCursor !== false && <TextCaret />}
