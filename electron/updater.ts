@@ -434,41 +434,63 @@ ipcMain.handle('updater:download', async (event) => {
  * Used by the manual install path and by the quit-time hook so a downloaded
  * fallback update installs on app quit like autoUpdater's own downloads do.
  */
-function launchFallbackInstaller(): boolean {
-  if (fallbackInstallLaunched) return false;
+function launchFallbackInstaller(): Promise<boolean> {
+  if (fallbackInstallLaunched) return Promise.resolve(false);
   const installerPath = updaterState.downloadedFilePath;
   if (updaterState.mode !== 'fallback' || !installerPath || !fs.existsSync(installerPath)) {
-    return false;
+    return Promise.resolve(false);
   }
+
   fallbackInstallLaunched = true;
-  try {
-    // Run the NSIS installer silently: /S skips the wizard, customInit in
-    // installer.nsh restores $INSTDIR from the registry (current install
-    // path), and the clean-install page never runs so user data survives.
-    const child = spawn(installerPath, ['/S'], {
-      detached: true,
-      stdio: 'ignore',
-    });
-    // Without a listener an async spawn failure (e.g. the temp file was
-    // cleaned up) surfaces as an uncaught 'error' event in the main process.
-    child.on('error', (err) => {
+  return new Promise((resolve) => {
+    let didSpawn = false;
+    try {
+      // Run the NSIS installer silently: /S skips the wizard, customInit in
+      // installer.nsh restores $INSTDIR from the registry (current install
+      // path), and the clean-install page never runs so user data survives.
+      const child = spawn(installerPath, ['/S'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+
+      child.once('spawn', () => {
+        didSpawn = true;
+        child.unref();
+        resolve(true);
+      });
+
+      child.once('error', (err) => {
+        console.error('Could not launch the downloaded update installer:', err);
+        if (!didSpawn) {
+          // Allow another attempt if Windows rejected the process launch.
+          fallbackInstallLaunched = false;
+          resolve(false);
+        }
+      });
+    } catch (err) {
       console.error('Could not launch the downloaded update installer:', err);
-    });
-    child.unref();
-    return true;
-  } catch (err) {
-    console.error('Could not launch the downloaded update installer:', err);
-    return false;
-  }
+      fallbackInstallLaunched = false;
+      resolve(false);
+    }
+  });
 }
 
 /**
- * Quit-time hook: if a verified fallback installer is waiting, run it so the
- * update applies on quit — matching autoUpdater's autoInstallOnAppQuit.
+ * Quit-time hook: if a verified fallback installer is waiting, launch it and
+ * let the caller wait for the OS spawn confirmation before exiting.
+ * Returns null when there is no fallback installer waiting to be launched.
  */
-export function installFallbackUpdateOnQuit() {
-  if (!app.isPackaged) return;
-  launchFallbackInstaller();
+export function installFallbackUpdateOnQuit(): Promise<boolean> | null {
+  if (
+    !app.isPackaged ||
+    updaterState.mode !== 'fallback' ||
+    !updaterState.downloadedFilePath ||
+    fallbackInstallLaunched
+  ) {
+    return null;
+  }
+  return launchFallbackInstaller();
 }
 
 ipcMain.handle('updater:install', async (event) => {
@@ -503,11 +525,11 @@ async function installUpdateInternal(): Promise<{ ok: boolean; error?: string }>
     }
   }
   if (updaterState.mode === 'fallback') {
-    if (launchFallbackInstaller()) {
+    if (await launchFallbackInstaller()) {
       app.quit();
       return { ok: true };
     }
-    const message = 'The downloaded installer is no longer available. Please download the update again.';
+    const message = 'Windows could not start the downloaded installer. Please try the update again.';
     sendUpdaterEvent({ type: 'error', message });
     return { ok: false, error: message };
   }
