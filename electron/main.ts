@@ -421,11 +421,28 @@ if (!gotLock) {
   });
 }
 
-app.on('will-quit', () => {
-  // A downloaded fallback installer applies on quit, matching
-  // autoUpdater's autoInstallOnAppQuit behavior.
-  installFallbackUpdateOnQuit();
+app.on('will-quit', (event) => {
   if (!app.isPackaged) return;
+
+  // Keep the app alive until Windows confirms that the silent installer
+  // process has actually started. Otherwise Electron can exit first and
+  // leave the downloaded update unapplied.
+  const fallbackInstall = installFallbackUpdateOnQuit();
+  if (fallbackInstall) {
+    event.preventDefault();
+    void fallbackInstall.then((launched) => {
+      if (!launched) {
+        console.error('The downloaded update installer could not be started.');
+      }
+      const backup = backupUserDataForUpdate();
+      if (!backup.success) {
+        console.error('Quite is closing without an update recovery copy:', backup.error);
+      }
+      app.exit(0);
+    });
+    return;
+  }
+
   const backup = backupUserDataForUpdate();
   if (!backup.success) {
     console.error('Quite is closing without an update recovery copy:', backup.error);
